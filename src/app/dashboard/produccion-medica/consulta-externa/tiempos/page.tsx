@@ -23,13 +23,16 @@ import {
   Table2,
   FileText,
   FileSpreadsheet,
+  AlertTriangle,
+  Users,
 } from 'lucide-react';
 import { Workbook } from 'exceljs';
 
 interface IndicadoresConsultaExterna {
   CitasTotales: number;
   CitasAtendidas: number;
-  CitasDesiertas: number;
+  CitasPseudoatendidas: number;
+  CitasNoAtendidos: number;
   CitasEliminadas: number;
 }
 
@@ -125,6 +128,37 @@ export default function TiemposPage() {
         <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
           <thead>
             <tr style="background-color: #1d4ed8; color: white;">
+              <th style="border: 1px solid #ccc; padding: 8px; text-align: left; font-weight: bold;">Indicador</th>
+              <th style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold;">Valor</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td style="border: 1px solid #ccc; padding: 8px;">Citas Totales</td>
+              <td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold;">${data.indicadores.CitasTotales}</td>
+            </tr>
+            <tr>
+              <td style="border: 1px solid #ccc; padding: 8px;">Atendidos Reales</td>
+              <td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold; color: #059669;">${data.indicadores.CitasAtendidas}</td>
+            </tr>
+            <tr>
+              <td style="border: 1px solid #ccc; padding: 8px;">Pseudoatendidos</td>
+              <td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold; color: #dc2626;">${data.indicadores.CitasPseudoatendidas}</td>
+            </tr>
+            <tr>
+              <td style="border: 1px solid #ccc; padding: 8px;">No Atendidos</td>
+              <td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold; color: #d97706;">${data.indicadores.CitasNoAtendidos}</td>
+            </tr>
+            <tr>
+              <td style="border: 1px solid #ccc; padding: 8px;">Eliminadas</td>
+              <td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold; color: #4b5563;">${data.indicadores.CitasEliminadas}</td>
+            </tr>
+          </tbody>
+        </table>
+        <h3 style="margin-top: 30px; margin-bottom: 15px; font-size: 14px; font-weight: bold;">Especialidades que más eliminaron</h3>
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
+          <thead>
+            <tr style="background-color: #1d4ed8; color: white;">
               <th style="border: 1px solid #ccc; padding: 8px; text-align: left; font-weight: bold;">Especialidad</th>
               <th style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold;">Eliminadas</th>
               <th style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold;">Total Citas</th>
@@ -140,7 +174,7 @@ export default function TiemposPage() {
             `).join('')}
           </tbody>
         </table>
-        <h3 style="margin-top: 30px; margin-bottom: 15px; font-size: 14px; font-weight: bold;">Especialidades con más citas desiertas</h3>
+        <h3 style="margin-top: 30px; margin-bottom: 15px; font-size: 14px; font-weight: bold;">Especialidades con más citas ausentes</h3>
         <table style="width: 100%; border-collapse: collapse;">
           <thead>
             <tr style="background-color: #1d4ed8; color: white;">
@@ -175,39 +209,55 @@ export default function TiemposPage() {
     if (!data) return;
 
     const workbook = new Workbook();
-    const hoja = workbook.addWorksheet('Especialidades Eliminadas');
 
+    // Hoja de resumen de indicadores
+    const hojaResumen = workbook.addWorksheet('Indicadores');
+    hojaResumen.columns = [
+      { header: 'Indicador', key: 'indicador', width: 25 },
+      { header: 'Valor', key: 'valor', width: 15 },
+    ];
+    const filaResumen = hojaResumen.addRow(['Indicador', 'Valor']);
+    filaResumen.eachCell((cell) => {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D4ED8' } };
+      cell.font = { color: { argb: 'FFFFFFFF' }, bold: true };
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+    });
+    hojaResumen.addRow(['Citas Totales', data.indicadores.CitasTotales]);
+    hojaResumen.addRow(['Atendidos Reales', data.indicadores.CitasAtendidas]);
+    hojaResumen.addRow(['Pseudoatendidos', data.indicadores.CitasPseudoatendidas]);
+    hojaResumen.addRow(['No Atendidos', data.indicadores.CitasNoAtendidos]);
+    hojaResumen.addRow(['Eliminadas', data.indicadores.CitasEliminadas]);
+
+    // Hoja de especialidades eliminadas
+    const hoja = workbook.addWorksheet('Especialidades Eliminadas');
     hoja.columns = [
       { header: 'Especialidad', key: 'especialidad', width: 35 },
       { header: 'Citas Eliminadas', key: 'eliminadas', width: 18 },
       { header: 'Total Citas', key: 'total', width: 15 },
     ];
-
     const filaCabecera = hoja.addRow(['Especialidad', 'Citas Eliminadas', 'Total Citas']);
     filaCabecera.eachCell((cell) => {
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D4ED8' } };
       cell.font = { color: { argb: 'FFFFFFFF' }, bold: true };
       cell.alignment = { horizontal: 'center', vertical: 'middle' };
     });
-
     todoEliminadasOrdenado.forEach((item) => {
       hoja.addRow([item.Especialidad, item.Eliminadas, item.TotalCitas]);
     });
 
+    // Hoja de especialidades desiertas
     const hojaDesiertas = workbook.addWorksheet('Especialidades Desiertas');
     hojaDesiertas.columns = [
       { header: 'Especialidad', key: 'especialidad', width: 35 },
       { header: 'Citas Desiertas', key: 'desiertas', width: 18 },
       { header: 'Total Citas', key: 'total', width: 15 },
     ];
-
     const filaCabeceraDesiertas = hojaDesiertas.addRow(['Especialidad', 'Citas Desiertas', 'Total Citas']);
     filaCabeceraDesiertas.eachCell((cell) => {
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D4ED8' } };
       cell.font = { color: { argb: 'FFFFFFFF' }, bold: true };
       cell.alignment = { horizontal: 'center', vertical: 'middle' };
     });
-
     todoSinAtenderOrdenado.forEach((item) => {
       hojaDesiertas.addRow([item.Especialidad, item.SinAtender, item.TotalCitas]);
     });
@@ -230,7 +280,7 @@ export default function TiemposPage() {
       <div className="flex-none space-y-3">
         <NavbarUpper
           title="Indicadores de Consulta Externa"
-          description="Seguimiento de citas totales, atendidas, desiertas y eliminadas."
+          description="Seguimiento de citas totales, atendidos reales, pseudoatendidos, no atendidos y eliminadas."
           onRefresh={loadData}
           isRefreshLoading={loading}
         />
@@ -263,12 +313,13 @@ export default function TiemposPage() {
           </button>
         </div>
 
-        {/* KPIS DE TAMAÑO COMPACTADO */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        {/* 5 KPIs */}
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
           <KpiCard title="Citas Totales" value={data?.indicadores.CitasTotales ?? 0} icon={<ClipboardList className="w-4 h-4" />} color="text-blue-600" bg="bg-blue-50" />
-          <KpiCard title="Citas Atendidas" value={data?.indicadores.CitasAtendidas ?? 0} icon={<CheckCircle2 className="w-4 h-4" />} color="text-emerald-600" bg="bg-emerald-50" />
-          <KpiCard title="Citas Desiertas" value={data?.indicadores.CitasDesiertas ?? 0} icon={<AlarmClock className="w-4 h-4" />} color="text-amber-600" bg="bg-amber-50" />
-          <KpiCard title="Citas Eliminadas" value={data?.indicadores.CitasEliminadas ?? 0} icon={<Ban className="w-4 h-4" />} color="text-red-600" bg="bg-red-50" />
+          <KpiCard title="Atendidos Reales" value={data?.indicadores.CitasAtendidas ?? 0} icon={<CheckCircle2 className="w-4 h-4" />} color="text-emerald-600" bg="bg-emerald-50" />
+          <KpiCard title="Pseudoatendidos" value={data?.indicadores.CitasPseudoatendidas ?? 0} icon={<AlertTriangle className="w-4 h-4" />} color="text-red-600" bg="bg-red-50" />
+          <KpiCard title="No Atendidos" value={data?.indicadores.CitasNoAtendidos ?? 0} icon={<Users className="w-4 h-4" />} color="text-amber-600" bg="bg-amber-50" />
+          <KpiCard title="Eliminadas" value={data?.indicadores.CitasEliminadas ?? 0} icon={<Ban className="w-4 h-4" />} color="text-slate-600" bg="bg-slate-100" />
         </div>
 
         {/* ACCIONES DE VISTA */}
@@ -345,7 +396,7 @@ export default function TiemposPage() {
                       <Tooltip contentStyle={{ background: '#0f172a', color: '#fff', borderRadius: '8px', border: 'none', fontSize: '11px' }} />
                       <Legend wrapperStyle={{ fontSize: '11px', paddingTop: 4 }} />
                       <Bar dataKey="atendidas" fill="#10b981" radius={[3, 3, 0, 0]} name="Atendidas" label={{ position: 'top', fontSize: 9, fill: '#10b981', fontWeight: 'bold' }} />
-                      <Bar dataKey="desiertas" fill="#f59e0b" radius={[3, 3, 0, 0]} name="Desiertas" label={{ position: 'top', fontSize: 9, fill: '#f59e0b', fontWeight: 'bold' }} />
+                      <Bar dataKey="desiertas" fill="#f59e0b" radius={[3, 3, 0, 0]} name="No atendidos" label={{ position: 'top', fontSize: 9, fill: '#f59e0b', fontWeight: 'bold' }} />
                       <Bar dataKey="eliminadas" fill="#ef4444" radius={[3, 3, 0, 0]} name="Eliminadas" label={{ position: 'top', fontSize: 9, fill: '#ef4444', fontWeight: 'bold' }} />
                     </BarChart>
                   </ResponsiveContainer>
@@ -394,12 +445,12 @@ export default function TiemposPage() {
                   </div>
                 </div>
 
-                {/* TABLA DESIERTAS */}
+                {/* TABLA NO ATENDIDOS */}
                 <div className="flex flex-col border border-slate-100 rounded-xl overflow-hidden h-full min-h-0">
                   <div className="p-3 border-b border-slate-100 flex-none bg-slate-50/50">
                     <h3 className="font-bold text-xs text-slate-900">Especialidades con más citas ausentes</h3>
                     <div className="flex items-baseline gap-1.5 mt-0.5">
-                      <span className="text-xl font-black text-amber-600">{data.indicadores.CitasDesiertas}</span>
+                      <span className="text-xl font-black text-amber-600">{data.indicadores.CitasNoAtendidos}</span>
                       <span className="text-[10px] text-slate-400">ausentes en total</span>
                     </div>
                   </div>
