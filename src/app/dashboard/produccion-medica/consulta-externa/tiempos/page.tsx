@@ -17,7 +17,6 @@ import {
   Search,
   ClipboardList,
   CheckCircle2,
-  AlarmClock,
   Ban,
   BarChart3,
   Table2,
@@ -25,6 +24,9 @@ import {
   FileSpreadsheet,
   AlertTriangle,
   Users,
+  Stethoscope,
+  Filter,
+  X,
 } from 'lucide-react';
 import { Workbook } from 'exceljs';
 
@@ -50,14 +52,37 @@ interface EspecialidadTop {
   TotalCitas: number;
 }
 
+interface DiagnosticoTop {
+  EspecialidadMedico: string;
+  CodigoCIE2004: string;
+  Descripcion: string;
+  Frecuencia: number;
+}
+
+interface DepartamentoFiltro {
+  IdDepartamento: number;
+  Nombre: string;
+}
+
+interface EspecialidadFiltro {
+  IdEspecialidad: number;
+  Nombre: string;
+  IdDepartamento: number;
+}
+
 interface TiemposData {
   indicadores: IndicadoresConsultaExterna;
   evolucion: EvolucionMensual[];
   topEliminadas: EspecialidadTop[];
   topSinAtender: EspecialidadTop[];
+  topDiagnosticos: DiagnosticoTop[];
+  departamentos: DepartamentoFiltro[];
+  especialidades: EspecialidadFiltro[];
   todoEliminadas?: EspecialidadTop[];
   todoSinAtender?: EspecialidadTop[];
 }
+
+type TabActivo = 'eliminadas' | 'ausentes' | 'diagnosticos';
 
 const hoy = new Date();
 const primerDiaMes = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
@@ -70,6 +95,13 @@ export default function TiemposPage() {
   const [fechaFin, setFechaFin] = useState(formatoFecha(hoy));
   const [data, setData] = useState<TiemposData | null>(null);
   const [vistaActiva, setVistaActiva] = useState<'graficos' | 'tablas'>('graficos');
+  const [tabActivo, setTabActivo] = useState<TabActivo>('eliminadas');
+
+  // Estados para filtros de diagnosticos
+  const [departamentoSeleccionado, setDepartamentoSeleccionado] = useState<number | null>(null);
+  const [especialidadSeleccionada, setEspecialidadSeleccionada] = useState<number | null>(null);
+  const [especialidadesFiltradas, setEspecialidadesFiltradas] = useState<EspecialidadFiltro[]>([]);
+  const [loadingDiagnosticos, setLoadingDiagnosticos] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
@@ -80,6 +112,7 @@ export default function TiemposPage() {
       });
       if (res.data.success) {
         setData(res.data.data);
+        setEspecialidadesFiltradas(res.data.data.especialidades || []);
       } else {
         setError(res.data.mensaje || 'No se pudo cargar los indicadores.');
       }
@@ -91,6 +124,73 @@ export default function TiemposPage() {
     }
   };
 
+  // Cargar diagnosticos filtrados por especialidad
+  const loadDiagnosticos = async (especialidadId?: number) => {
+    if (!especialidadId) return;
+    setLoadingDiagnosticos(true);
+    try {
+      const res = await axios.get('/api/tiempos-consulta-externa', {
+        params: {
+          fechaInicio,
+          fechaFin,
+          tipo: 'diagnosticos',
+          especialidadId,
+        },
+      });
+      if (res.data.success && data) {
+        setData({
+          ...data,
+          topDiagnosticos: Array.isArray(res.data.data) ? res.data.data : [],
+        });
+      }
+    } catch (err) {
+      console.error('Error al cargar diagnosticos:', err);
+    } finally {
+      setLoadingDiagnosticos(false);
+    }
+  };
+
+  // Cuando cambia el departamento, filtrar especialidades localmente y resetear seleccion
+  const handleDepartamentoChange = (departamentoId: number | null) => {
+    setDepartamentoSeleccionado(departamentoId);
+    setEspecialidadSeleccionada(null);
+    if (data) {
+      if (departamentoId) {
+        setEspecialidadesFiltradas(
+          data.especialidades.filter((esp) => esp.IdDepartamento === departamentoId)
+        );
+      } else {
+        setEspecialidadesFiltradas(data.especialidades);
+      }
+    }
+  };
+
+  // Cuando cambia la especialidad, cargar diagnosticos
+  const handleEspecialidadChange = (especialidadId: number | null) => {
+    setEspecialidadSeleccionada(especialidadId);
+    if (especialidadId) {
+      loadDiagnosticos(especialidadId);
+    } else if (data) {
+      setData({
+        ...data,
+        topDiagnosticos: [],
+      });
+    }
+  };
+
+  // Limpiar filtros
+  const handleLimpiarFiltros = () => {
+    setDepartamentoSeleccionado(null);
+    setEspecialidadSeleccionada(null);
+    if (data) {
+      setEspecialidadesFiltradas(data.especialidades);
+      setData({
+        ...data,
+        topDiagnosticos: [],
+      });
+    }
+  };
+
   useEffect(() => {
     loadData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -98,7 +198,7 @@ export default function TiemposPage() {
 
   const topEliminadasOrdenado = [...(data?.topEliminadas ?? [])].sort((a, b) => b.Eliminadas - a.Eliminadas);
   const topSinAtenderOrdenado = [...(data?.topSinAtender ?? [])].sort((a, b) => b.SinAtender - a.SinAtender);
-  
+
   const todoEliminadasOrdenado = [...(data?.todoEliminadas ?? data?.topEliminadas ?? [])].sort((a, b) => b.Eliminadas - a.Eliminadas);
   const todoSinAtenderOrdenado = [...(data?.todoSinAtender ?? data?.topSinAtender ?? [])].sort((a, b) => b.SinAtender - a.SinAtender);
 
@@ -133,64 +233,32 @@ export default function TiemposPage() {
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td style="border: 1px solid #ccc; padding: 8px;">Citas Totales</td>
-              <td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold;">${data.indicadores.CitasTotales}</td>
-            </tr>
-            <tr>
-              <td style="border: 1px solid #ccc; padding: 8px;">Atendidos Reales</td>
-              <td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold; color: #059669;">${data.indicadores.CitasAtendidas}</td>
-            </tr>
-            <tr>
-              <td style="border: 1px solid #ccc; padding: 8px;">Pseudoatendidos</td>
-              <td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold; color: #dc2626;">${data.indicadores.CitasPseudoatendidas}</td>
-            </tr>
-            <tr>
-              <td style="border: 1px solid #ccc; padding: 8px;">No Atendidos</td>
-              <td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold; color: #d97706;">${data.indicadores.CitasNoAtendidos}</td>
-            </tr>
-            <tr>
-              <td style="border: 1px solid #ccc; padding: 8px;">Eliminadas</td>
-              <td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold; color: #4b5563;">${data.indicadores.CitasEliminadas}</td>
-            </tr>
+            <tr><td style="border: 1px solid #ccc; padding: 8px;">Citas Totales</td><td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold;">${data.indicadores.CitasTotales}</td></tr>
+            <tr><td style="border: 1px solid #ccc; padding: 8px;">Atendidos Reales</td><td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold; color: #059669;">${data.indicadores.CitasAtendidas}</td></tr>
+            <tr><td style="border: 1px solid #ccc; padding: 8px;">Pseudoatendidos</td><td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold; color: #dc2626;">${data.indicadores.CitasPseudoatendidas}</td></tr>
+            <tr><td style="border: 1px solid #ccc; padding: 8px;">No Atendidos</td><td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold; color: #d97706;">${data.indicadores.CitasNoAtendidos}</td></tr>
+            <tr><td style="border: 1px solid #ccc; padding: 8px;">Eliminadas</td><td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold; color: #4b5563;">${data.indicadores.CitasEliminadas}</td></tr>
           </tbody>
         </table>
-        <h3 style="margin-top: 30px; margin-bottom: 15px; font-size: 14px; font-weight: bold;">Especialidades que más eliminaron</h3>
-        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
-          <thead>
-            <tr style="background-color: #1d4ed8; color: white;">
-              <th style="border: 1px solid #ccc; padding: 8px; text-align: left; font-weight: bold;">Especialidad</th>
-              <th style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold;">Eliminadas</th>
-              <th style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold;">Total Citas</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${todoEliminadasOrdenado.map(item => `
-              <tr>
-                <td style="border: 1px solid #ccc; padding: 8px;">${item.Especialidad}</td>
-                <td style="border: 1px solid #ccc; padding: 8px; text-align: center; color: #dc2626; font-weight: bold;">${item.Eliminadas}</td>
-                <td style="border: 1px solid #ccc; padding: 8px; text-align: center;">${item.TotalCitas}</td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-        <h3 style="margin-top: 30px; margin-bottom: 15px; font-size: 14px; font-weight: bold;">Especialidades con más citas ausentes</h3>
+        <h3 style="margin-top: 30px; margin-bottom: 15px; font-size: 14px; font-weight: bold;">Top 5 Diagnósticos por Especialidad</h3>
         <table style="width: 100%; border-collapse: collapse;">
           <thead>
             <tr style="background-color: #1d4ed8; color: white;">
               <th style="border: 1px solid #ccc; padding: 8px; text-align: left; font-weight: bold;">Especialidad</th>
-              <th style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold;">Desiertas</th>
-              <th style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold;">Total Citas</th>
+              <th style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold;">CIE-10</th>
+              <th style="border: 1px solid #ccc; padding: 8px; text-align: left; font-weight: bold;">Diagnóstico</th>
+              <th style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold;">Frec.</th>
             </tr>
           </thead>
           <tbody>
-            ${todoSinAtenderOrdenado.map(item => `
+            ${data.topDiagnosticos?.map(item => `
               <tr>
-                <td style="border: 1px solid #ccc; padding: 8px;">${item.Especialidad}</td>
-                <td style="border: 1px solid #ccc; padding: 8px; text-align: center; color: #f59e0b; font-weight: bold;">${item.SinAtender}</td>
-                <td style="border: 1px solid #ccc; padding: 8px; text-align: center;">${item.TotalCitas}</td>
+                <td style="border: 1px solid #ccc; padding: 8px;">${item.EspecialidadMedico}</td>
+                <td style="border: 1px solid #ccc; padding: 8px; text-align: center;">${item.CodigoCIE2004}</td>
+                <td style="border: 1px solid #ccc; padding: 8px;">${item.Descripcion}</td>
+                <td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold; color: #2563eb;">${item.Frecuencia}</td>
               </tr>
-            `).join('')}
+            `).join('') || '<tr><td colspan="4" style="border: 1px solid #ccc; padding: 8px; text-align: center;">Sin datos</td></tr>'}
           </tbody>
         </table>
       `;
@@ -210,7 +278,6 @@ export default function TiemposPage() {
 
     const workbook = new Workbook();
 
-    // Hoja de resumen de indicadores
     const hojaResumen = workbook.addWorksheet('Indicadores');
     hojaResumen.columns = [
       { header: 'Indicador', key: 'indicador', width: 25 },
@@ -228,38 +295,21 @@ export default function TiemposPage() {
     hojaResumen.addRow(['No Atendidos', data.indicadores.CitasNoAtendidos]);
     hojaResumen.addRow(['Eliminadas', data.indicadores.CitasEliminadas]);
 
-    // Hoja de especialidades eliminadas
-    const hoja = workbook.addWorksheet('Especialidades Eliminadas');
-    hoja.columns = [
-      { header: 'Especialidad', key: 'especialidad', width: 35 },
-      { header: 'Citas Eliminadas', key: 'eliminadas', width: 18 },
-      { header: 'Total Citas', key: 'total', width: 15 },
+    const hojaDiag = workbook.addWorksheet('Top Diagnosticos');
+    hojaDiag.columns = [
+      { header: 'Especialidad', key: 'especialidad', width: 30 },
+      { header: 'Codigo CIE-10', key: 'cie10', width: 15 },
+      { header: 'Diagnostico', key: 'diagnostico', width: 50 },
+      { header: 'Frecuencia', key: 'frecuencia', width: 15 },
     ];
-    const filaCabecera = hoja.addRow(['Especialidad', 'Citas Eliminadas', 'Total Citas']);
-    filaCabecera.eachCell((cell) => {
+    const filaDiag = hojaDiag.addRow(['Especialidad', 'Codigo CIE-10', 'Diagnostico', 'Frecuencia']);
+    filaDiag.eachCell((cell) => {
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D4ED8' } };
       cell.font = { color: { argb: 'FFFFFFFF' }, bold: true };
       cell.alignment = { horizontal: 'center', vertical: 'middle' };
     });
-    todoEliminadasOrdenado.forEach((item) => {
-      hoja.addRow([item.Especialidad, item.Eliminadas, item.TotalCitas]);
-    });
-
-    // Hoja de especialidades desiertas
-    const hojaDesiertas = workbook.addWorksheet('Especialidades Desiertas');
-    hojaDesiertas.columns = [
-      { header: 'Especialidad', key: 'especialidad', width: 35 },
-      { header: 'Citas Desiertas', key: 'desiertas', width: 18 },
-      { header: 'Total Citas', key: 'total', width: 15 },
-    ];
-    const filaCabeceraDesiertas = hojaDesiertas.addRow(['Especialidad', 'Citas Desiertas', 'Total Citas']);
-    filaCabeceraDesiertas.eachCell((cell) => {
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D4ED8' } };
-      cell.font = { color: { argb: 'FFFFFFFF' }, bold: true };
-      cell.alignment = { horizontal: 'center', vertical: 'middle' };
-    });
-    todoSinAtenderOrdenado.forEach((item) => {
-      hojaDesiertas.addRow([item.Especialidad, item.SinAtender, item.TotalCitas]);
+    data.topDiagnosticos?.forEach((item) => {
+      hojaDiag.addRow([item.EspecialidadMedico, item.CodigoCIE2004, item.Descripcion, item.Frecuencia]);
     });
 
     const buffer = await workbook.xlsx.writeBuffer();
@@ -274,13 +324,19 @@ export default function TiemposPage() {
     setTimeout(() => URL.revokeObjectURL(url), 100);
   };
 
+  const tabs: { key: TabActivo; label: string }[] = [
+    { key: 'eliminadas', label: 'Eliminadas' },
+    { key: 'ausentes', label: 'Ausentes' },
+    { key: 'diagnosticos', label: 'Diagnósticos' },
+  ];
+
   return (
     <div className="flex flex-col h-screen w-full overflow-hidden bg-slate-50 p-4 space-y-3">
-      {/* HEADER CONTENEDOR ESTATICO */}
+      {/* HEADER */}
       <div className="flex-none space-y-3">
         <NavbarUpper
           title="Indicadores de Consulta Externa"
-          description="Seguimiento de citas totales, atendidos reales, pseudoatendidos, no atendidos y eliminadas."
+          description="Seguimiento de citas totales, atendidos reales, pseudoatendidos, no atendidos, eliminadas y top 5 diagnósticos por especialidad."
           onRefresh={loadData}
           isRefreshLoading={loading}
         />
@@ -348,27 +404,46 @@ export default function TiemposPage() {
           </button>
 
           {vistaActiva === 'tablas' && (
-            <div className="ml-auto flex items-center gap-1.5">
-              <button
-                onClick={exportarPDF}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-xs bg-white border border-red-200 text-red-600 hover:bg-red-50 transition"
-              >
-                <FileText className="w-3.5 h-3.5" />
-                <span>PDF</span>
-              </button>
-              <button
-                onClick={exportarExcel}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-xs bg-white border border-emerald-200 text-emerald-600 hover:bg-emerald-50 transition"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                <span>Excel</span>
-              </button>
-            </div>
+            <>
+              {/* TABS */}
+              <div className="flex gap-1 ml-4">
+                {tabs.map((tab) => (
+                  <button
+                    key={tab.key}
+                    onClick={() => setTabActivo(tab.key)}
+                    className={`px-3 py-1 rounded-lg font-bold text-xs transition ${
+                      tabActivo === tab.key
+                        ? 'bg-slate-800 text-white shadow-sm'
+                        : 'bg-white border border-slate-200 text-slate-500 hover:bg-slate-50'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="ml-auto flex items-center gap-1.5">
+                <button
+                  onClick={exportarPDF}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-xs bg-white border border-red-200 text-red-600 hover:bg-red-50 transition"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>PDF</span>
+                </button>
+                <button
+                  onClick={exportarExcel}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-xs bg-white border border-emerald-200 text-emerald-600 hover:bg-emerald-50 transition"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Excel</span>
+                </button>
+              </div>
+            </>
           )}
         </div>
       </div>
 
-      {/* BLOQUE DINAMICO AJUSTADO AL viewport */}
+      {/* BLOQUE DINAMICO */}
       <div className="flex-1 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 min-h-0 overflow-hidden">
         {loading ? (
           <div className="h-full flex flex-col items-center justify-center">
@@ -396,7 +471,7 @@ export default function TiemposPage() {
                       <Tooltip contentStyle={{ background: '#0f172a', color: '#fff', borderRadius: '8px', border: 'none', fontSize: '11px' }} />
                       <Legend wrapperStyle={{ fontSize: '11px', paddingTop: 4 }} />
                       <Bar dataKey="atendidas" fill="#10b981" radius={[3, 3, 0, 0]} name="Atendidas" label={{ position: 'top', fontSize: 9, fill: '#10b981', fontWeight: 'bold' }} />
-                      <Bar dataKey="desiertas" fill="#f59e0b" radius={[3, 3, 0, 0]} name="No atendidos" label={{ position: 'top', fontSize: 9, fill: '#f59e0b', fontWeight: 'bold' }} />
+                      <Bar dataKey="desiertas" fill="#f59e0b" radius={[3, 3, 0, 0]} name="No Atendidos" label={{ position: 'top', fontSize: 9, fill: '#f59e0b', fontWeight: 'bold' }} />
                       <Bar dataKey="eliminadas" fill="#ef4444" radius={[3, 3, 0, 0]} name="Eliminadas" label={{ position: 'top', fontSize: 9, fill: '#ef4444', fontWeight: 'bold' }} />
                     </BarChart>
                   </ResponsiveContainer>
@@ -405,84 +480,163 @@ export default function TiemposPage() {
             )}
 
             {vistaActiva === 'tablas' && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 h-full overflow-hidden">
+              <div className="h-full overflow-hidden">
                 {/* TABLA ELIMINADAS */}
-                <div className="flex flex-col border border-slate-100 rounded-xl overflow-hidden h-full min-h-0">
-                  <div className="p-3 border-b border-slate-100 flex-none bg-slate-50/50">
-                    <h3 className="font-bold text-xs text-slate-900">Especialidades que más eliminaron</h3>
-                    <div className="flex items-baseline gap-1.5 mt-0.5">
-                      <span className="text-xl font-black text-red-600">{data.indicadores.CitasEliminadas}</span>
-                      <span className="text-[10px] text-slate-400">eliminadas en total</span>
+                {tabActivo === 'eliminadas' && (
+                  <div className="flex flex-col border border-slate-100 rounded-xl overflow-hidden h-full">
+                    <div className="p-3 border-b border-slate-100 flex-none bg-slate-50/50">
+                      <h3 className="font-bold text-xs text-slate-900">Especialidades que más eliminaron</h3>
+                      <div className="flex items-baseline gap-1.5 mt-0.5">
+                        <span className="text-xl font-black text-red-600">{data.indicadores.CitasEliminadas}</span>
+                        <span className="text-[10px] text-slate-400">eliminadas en total</span>
+                      </div>
+                    </div>
+                    <div className="flex-1 overflow-y-auto min-h-0">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead className="sticky top-0 bg-white z-10">
+                          <tr className="text-slate-400 text-[10px] font-bold uppercase tracking-wider border-b border-slate-100">
+                            <th className="py-2 px-3 w-10">#</th>
+                            <th className="py-2 px-3">Especialidad</th>
+                            <th className="py-2 px-3 text-center w-20">Eliminadas</th>
+                            <th className="py-2 px-3 text-center w-20">Total Citas</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-50 text-slate-700">
+                          {topEliminadasOrdenado.length === 0 ? (
+                            <tr><td colSpan={4} className="py-6 text-center text-slate-400">No hay datos.</td></tr>
+                          ) : (
+                            topEliminadasOrdenado.map((item, i) => (
+                              <tr key={i} className="hover:bg-slate-50/50">
+                                <td className="py-2 px-3 font-bold text-slate-400">{i + 1}</td>
+                                <td className="py-2 px-3 font-semibold text-slate-800">{item.Especialidad}</td>
+                                <td className="py-2 px-3 text-center font-bold text-red-600">{item.Eliminadas}</td>
+                                <td className="py-2 px-3 text-center text-slate-600">{item.TotalCitas}</td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
-                  <div className="flex-1 overflow-y-auto min-h-0">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead className="sticky top-0 bg-white z-10 shadow-[0_1px_0_0_rgba(241,245,249,1)]">
-                        <tr className="text-slate-400 text-[10px] font-bold uppercase tracking-wider border-b border-slate-100">
-                          <th className="py-2 px-3 w-10">#</th>
-                          <th className="py-2 px-3">Especialidad</th>
-                          <th className="py-2 px-3 text-center w-20">Eliminadas</th>
-                          <th className="py-2 px-3 text-center w-20">Total Citas</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-50 text-slate-700">
-                        {topEliminadasOrdenado.length === 0 ? (
-                          <tr>
-                            <td colSpan={4} className="py-6 text-center text-slate-400">No hay datos.</td>
-                          </tr>
-                        ) : (
-                          topEliminadasOrdenado.map((item, i) => (
-                            <tr key={i} className="hover:bg-slate-50/50 transition-colors">
-                              <td className="py-2 px-3 font-bold text-slate-400">{i + 1}</td>
-                              <td className="py-2 px-3 font-semibold text-slate-800">{item.Especialidad}</td>
-                              <td className="py-2 px-3 text-center font-bold text-red-600">{item.Eliminadas}</td>
-                              <td className="py-2 px-3 text-center text-slate-600">{item.TotalCitas}</td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
+                )}
 
-                {/* TABLA NO ATENDIDOS */}
-                <div className="flex flex-col border border-slate-100 rounded-xl overflow-hidden h-full min-h-0">
-                  <div className="p-3 border-b border-slate-100 flex-none bg-slate-50/50">
-                    <h3 className="font-bold text-xs text-slate-900">Especialidades con más citas ausentes</h3>
-                    <div className="flex items-baseline gap-1.5 mt-0.5">
-                      <span className="text-xl font-black text-amber-600">{data.indicadores.CitasNoAtendidos}</span>
-                      <span className="text-[10px] text-slate-400">ausentes en total</span>
+                {/* TABLA AUSENTES */}
+                {tabActivo === 'ausentes' && (
+                  <div className="flex flex-col border border-slate-100 rounded-xl overflow-hidden h-full">
+                    <div className="p-3 border-b border-slate-100 flex-none bg-slate-50/50">
+                      <h3 className="font-bold text-xs text-slate-900">Especialidades con más citas ausentes</h3>
+                      <div className="flex items-baseline gap-1.5 mt-0.5">
+                        <span className="text-xl font-black text-amber-600">{data.indicadores.CitasNoAtendidos}</span>
+                        <span className="text-[10px] text-slate-400">ausentes en total</span>
+                      </div>
+                    </div>
+                    <div className="flex-1 overflow-y-auto min-h-0">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead className="sticky top-0 bg-white z-10">
+                          <tr className="text-slate-400 text-[10px] font-bold uppercase tracking-wider border-b border-slate-100">
+                            <th className="py-2 px-3 w-10">#</th>
+                            <th className="py-2 px-3">Especialidad</th>
+                            <th className="py-2 px-3 text-center w-20">Ausentes</th>
+                            <th className="py-2 px-3 text-center w-20">Total Citas</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-50 text-slate-700">
+                          {topSinAtenderOrdenado.length === 0 ? (
+                            <tr><td colSpan={4} className="py-6 text-center text-slate-400">No hay datos.</td></tr>
+                          ) : (
+                            topSinAtenderOrdenado.map((item, i) => (
+                              <tr key={i} className="hover:bg-slate-50/50">
+                                <td className="py-2 px-3 font-bold text-slate-400">{i + 1}</td>
+                                <td className="py-2 px-3 font-semibold text-slate-800">{item.Especialidad}</td>
+                                <td className="py-2 px-3 text-center font-bold text-amber-600">{item.SinAtender}</td>
+                                <td className="py-2 px-3 text-center text-slate-600">{item.TotalCitas}</td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
-                  <div className="flex-1 overflow-y-auto min-h-0">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead className="sticky top-0 bg-white z-10 shadow-[0_1px_0_0_rgba(241,245,249,1)]">
-                        <tr className="text-slate-400 text-[10px] font-bold uppercase tracking-wider border-b border-slate-100">
-                          <th className="py-2 px-3 w-10">#</th>
-                          <th className="py-2 px-3">Especialidad</th>
-                          <th className="py-2 px-3 text-center w-20">Ausentes</th>
-                          <th className="py-2 px-3 text-center w-20">Total Citas</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-50 text-slate-700">
-                        {topSinAtenderOrdenado.length === 0 ? (
-                          <tr>
-                            <td colSpan={4} className="py-6 text-center text-slate-400">No hay datos.</td>
-                          </tr>
-                        ) : (
-                          topSinAtenderOrdenado.map((item, i) => (
-                            <tr key={i} className="hover:bg-slate-50/50 transition-colors">
-                              <td className="py-2 px-3 font-bold text-slate-400">{i + 1}</td>
-                              <td className="py-2 px-3 font-semibold text-slate-800">{item.Especialidad}</td>
-                              <td className="py-2 px-3 text-center font-bold text-amber-600">{item.SinAtender}</td>
-                              <td className="py-2 px-3 text-center text-slate-600">{item.TotalCitas}</td>
-                            </tr>
-                          ))
+                )}
+
+                {/* TABLA DIAGNOSTICOS */}
+                {tabActivo === 'diagnosticos' && (
+                  <div className="flex flex-col border border-slate-100 rounded-xl overflow-hidden h-full">
+                    <div className="p-3 border-b border-slate-100 flex-none bg-slate-50/50">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <h3 className="font-bold text-xs text-slate-900">Top 5 Diagnósticos por Especialidad</h3>
+                        </div>
+                      </div>
+                      {/* FILTROS EN CASCADA */}
+                      <div className="flex items-center gap-2 mt-2">
+                        <Filter className="w-3 h-3 text-slate-400" />
+                        <select
+                          value={departamentoSeleccionado ?? ''}
+                          onChange={(e) => handleDepartamentoChange(e.target.value ? Number(e.target.value) : null)}
+                          className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-[11px] text-slate-700 outline-none focus:border-blue-500"
+                        >
+                          <option value="">Todos los departamentos</option>
+                          {data.departamentos.map((dep) => (
+                            <option key={dep.IdDepartamento} value={dep.IdDepartamento}>{dep.Nombre}</option>
+                          ))}
+                        </select>
+                        <select
+                          value={especialidadSeleccionada ?? ''}
+                          onChange={(e) => handleEspecialidadChange(e.target.value ? Number(e.target.value) : null)}
+                          className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-[11px] text-slate-700 outline-none focus:border-blue-500"
+                        >
+                          <option value="">Todas las especialidades</option>
+                          {especialidadesFiltradas.map((esp) => (
+                            <option key={esp.IdEspecialidad} value={esp.IdEspecialidad}>{esp.Nombre}</option>
+                          ))}
+                        </select>
+                        <button
+                          onClick={handleLimpiarFiltros}
+                          className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-slate-500 bg-white border border-slate-200 hover:bg-slate-50 transition"
+                        >
+                          <X className="w-3 h-3" />
+                          <span>Limpiar</span>
+                        </button>
+                        {loadingDiagnosticos && (
+                          <div className="w-4 h-4 border-2 border-slate-200 border-t-blue-500 rounded-full animate-spin"></div>
                         )}
-                      </tbody>
-                    </table>
+                      </div>
+                    </div>
+                    <div className="flex-1 overflow-y-auto min-h-0">
+                      {!especialidadSeleccionada ? (
+                        <div className="flex flex-col items-center justify-center h-full text-slate-400">
+                          <Stethoscope className="w-10 h-10 mb-2 text-slate-300" />
+                          <p className="text-xs font-semibold">Seleccione un departamento y especialidad</p>
+                          <p className="text-[10px] mt-1">para ver el top 5 de diagnósticos.</p>
+                        </div>
+                      ) : (
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead className="sticky top-0 bg-white z-10">
+                            <tr className="text-slate-400 text-[10px] font-bold uppercase tracking-wider border-b border-slate-100">
+                              <th className="py-2 px-3 w-16">CIE-10</th>
+                              <th className="py-2 px-3">Diagnóstico</th>
+                              <th className="py-2 px-3 text-center w-14">Frec.</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-50 text-slate-700">
+                            {!data.topDiagnosticos || data.topDiagnosticos.length === 0 ? (
+                              <tr><td colSpan={3} className="py-6 text-center text-slate-400">No hay datos para la especialidad seleccionada.</td></tr>
+                            ) : (
+                              data.topDiagnosticos?.map((item, i) => (
+                                <tr key={i} className="hover:bg-slate-50/50">
+                                  <td className="py-2 px-3 text-slate-500">{item.CodigoCIE2004}</td>
+                                  <td className="py-2 px-3">{item.Descripcion}</td>
+                                  <td className="py-2 px-3 text-center font-bold text-blue-600">{item.Frecuencia}</td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      )}
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             )}
           </div>

@@ -24,18 +24,39 @@ export interface EspecialidadTop {
   TotalCitas: number;
 }
 
+export interface DiagnosticoTop {
+  EspecialidadMedico: string;
+  CodigoCIE2004: string;
+  Descripcion: string;
+  Frecuencia: number;
+}
+
+export interface DepartamentoFiltro {
+  IdDepartamento: number;
+  Nombre: string;
+}
+
+export interface EspecialidadFiltro {
+  IdEspecialidad: number;
+  Nombre: string;
+  IdDepartamento: number;
+}
+
 export interface TiemposConsultaExternaData {
   indicadores: IndicadoresConsultaExterna;
   evolucion: EvolucionMensual[];
   topEliminadas: EspecialidadTop[];
   topSinAtender: EspecialidadTop[];
+  topDiagnosticos: DiagnosticoTop[];
+  departamentos: DepartamentoFiltro[];
+  especialidades: EspecialidadFiltro[];
 }
 
 export class TiemposConsultaExternaRepository {
 
-
-  // METODO ORIGINAL - Ahora solo provee CitasTotales, Eliminadas, evolucion y tops. CitasAtendidas y CitasDesiertas se reemplazan
-  
+  // ============================================================
+  // METODO ORIGINAL
+  // ============================================================
   async getTiemposConsultaExterna(fechaInicio: string, fechaFin: string): Promise<TiemposConsultaExternaData> {
     const query = `
 ;WITH BaseCitas AS (
@@ -206,20 +227,23 @@ FROM TopSinAtender
     return {
       indicadores: {
         CitasTotales: Number(indicadoresRow?.Campo1 || 0),
-        CitasAtendidas: 0,        // Se llenara en el service con getAtendidosReales
-        CitasPseudoatendidas: 0,  // Se llenara en el service
-        CitasNoAtendidos: 0,      // Se llenara en el service
+        CitasAtendidas: 0,
+        CitasPseudoatendidas: 0,
+        CitasNoAtendidos: 0,
         CitasEliminadas: Number(indicadoresRow?.Campo4 || 0),
       },
       evolucion,
       topEliminadas,
       topSinAtender,
+      topDiagnosticos: [],
+      departamentos: [],
+      especialidades: [],
     };
   }
 
-
-  // PSEUDOATENDIDOS (FALSA PRODUCCION)
-
+  // ============================================================
+  // PSEUDOATENDIDOS
+  // ============================================================
   async getPseudoatendidos(fechaInicio: string, fechaFin: string): Promise<number> {
     const query = `
       SELECT COUNT(1) AS Pseudoatendidos
@@ -280,9 +304,9 @@ FROM TopSinAtender
     return result.recordset[0]?.Pseudoatendidos || 0;
   }
 
-
+  // ============================================================
   // ATENDIDOS REALES
-
+  // ============================================================
   async getAtendidosReales(fechaInicio: string, fechaFin: string): Promise<number> {
     const query = `
       SELECT COUNT(1) AS AtendidosReales
@@ -344,9 +368,9 @@ FROM TopSinAtender
     return result.recordset[0]?.AtendidosReales || 0;
   }
 
-  
+  // ============================================================
   // NO ATENDIDOS
- 
+  // ============================================================
   async getNoAtendidos(fechaInicio: string, fechaFin: string): Promise<number> {
     const query = `
       SELECT COUNT(1) AS NoAtendidos
@@ -365,5 +389,114 @@ FROM TopSinAtender
       FECHAFIN: { type: mssql.Date, value: fechaFin },
     });
     return result.recordset[0]?.NoAtendidos || 0;
+  }
+
+  // ============================================================
+  // NUEVO: TOP 5 DIAGNOSTICOS POR ESPECIALIDAD
+  // ============================================================
+  async getTopDiagnosticos(fechaInicio: string, fechaFin: string, especialidadId?: number): Promise<DiagnosticoTop[]> {
+    const query = `
+      SELECT *
+      FROM (
+          SELECT
+              es.Nombre AS EspecialidadMedico,
+              d.CodigoCIE2004,
+              d.Descripcion,
+              COUNT(*) AS Frecuencia,
+              ROW_NUMBER() OVER (
+                  PARTITION BY es.IdEspecialidad
+                  ORDER BY COUNT(*) DESC
+              ) AS rn
+          FROM Atenciones a
+          INNER JOIN AtencionesDiagnosticos ad 
+              ON ad.IdAtencion = a.IdAtencion
+          INNER JOIN Diagnosticos d 
+              ON d.IdDiagnostico = ad.IdDiagnostico
+          INNER JOIN Especialidades es 
+              ON es.IdEspecialidad = a.IdEspecialidadMedico
+          WHERE a.EsPacienteExterno <> 1    
+            AND a.idEstadoAtencion <> 0
+            AND a.IdTipoServicio = 1
+            AND a.FyHFinal IS NOT NULL
+            AND a.FechaIngreso >= @FECHAINICIO
+            AND a.FechaIngreso < DATEADD(DAY, 1, @FECHAFIN)
+            AND (@ESPECIALIDAD_ID IS NULL OR es.IdEspecialidad = @ESPECIALIDAD_ID)
+          GROUP BY
+              es.IdEspecialidad,
+              es.Nombre,
+              d.CodigoCIE2004,
+              d.Descripcion
+      ) t
+      WHERE t.rn <= 5
+      ORDER BY
+          t.EspecialidadMedico,
+          t.Frecuencia DESC
+    `;
+    const result = await executeQuery<DiagnosticoTop>(query, {
+      FECHAINICIO: { type: mssql.Date, value: fechaInicio },
+      FECHAFIN: { type: mssql.Date, value: fechaFin },
+      ESPECIALIDAD_ID: { type: mssql.Int, value: especialidadId ?? null },
+    });
+    return result.recordset;
+  }
+
+  // ============================================================
+  // NUEVO: DEPARTAMENTOS PARA FILTRO
+  // ============================================================
+  async getDepartamentos(fechaInicio: string, fechaFin: string): Promise<DepartamentoFiltro[]> {
+    const query = `
+      SELECT DISTINCT
+          d.IdDepartamento,
+          d.Nombre
+      FROM Atenciones a
+      INNER JOIN Especialidades esp
+          ON esp.IdEspecialidad = a.IdEspecialidadMedico
+      INNER JOIN DepartamentosHospital d
+          ON d.IdDepartamento = esp.IdDepartamento
+      WHERE a.FyHFinal IS NOT NULL
+        AND a.IdTipoServicio = 1
+        AND a.EsPacienteExterno <> 1
+        AND a.idEstadoAtencion <> 0
+        AND a.FechaIngreso >= @FECHAINICIO
+        AND a.FechaIngreso < DATEADD(DAY, 1, @FECHAFIN)
+        AND d.IdDepartamento NOT IN (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20)
+      ORDER BY d.Nombre ASC
+    `;
+    const result = await executeQuery<DepartamentoFiltro>(query, {
+      FECHAINICIO: { type: mssql.Date, value: fechaInicio },
+      FECHAFIN: { type: mssql.Date, value: fechaFin },
+    });
+    return result.recordset;
+  }
+
+  // ============================================================
+  // NUEVO: ESPECIALIDADES PARA FILTRO
+  // ============================================================
+  async getEspecialidades(fechaInicio: string, fechaFin: string, departamentoId?: number): Promise<EspecialidadFiltro[]> {
+    const query = `
+      SELECT DISTINCT
+          esp.IdEspecialidad,
+          esp.Nombre,
+          esp.IdDepartamento
+      FROM Atenciones a
+      INNER JOIN Especialidades esp
+          ON esp.IdEspecialidad = a.IdEspecialidadMedico
+      INNER JOIN DepartamentosHospital d
+          ON d.IdDepartamento = esp.IdDepartamento
+      WHERE a.FyHFinal IS NOT NULL
+        AND a.IdTipoServicio = 1
+        AND a.EsPacienteExterno <> 1
+        AND a.idEstadoAtencion <> 0
+        AND a.FechaIngreso >= @FECHAINICIO
+        AND a.FechaIngreso < DATEADD(DAY, 1, @FECHAFIN)
+        AND (@DEPARTAMENTO_ID IS NULL OR esp.IdDepartamento = @DEPARTAMENTO_ID)
+      ORDER BY esp.Nombre ASC
+    `;
+    const result = await executeQuery<EspecialidadFiltro>(query, {
+      FECHAINICIO: { type: mssql.Date, value: fechaInicio },
+      FECHAFIN: { type: mssql.Date, value: fechaFin },
+      DEPARTAMENTO_ID: { type: mssql.Int, value: departamentoId ?? null },
+    });
+    return result.recordset;
   }
 }

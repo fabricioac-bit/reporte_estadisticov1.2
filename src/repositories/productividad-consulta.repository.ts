@@ -1,3 +1,4 @@
+// repositories/productividad-consulta.repository.ts
 import mssql from 'mssql';
 import { executeQuery } from '../lib/db';
 
@@ -213,6 +214,9 @@ ORDER BY Medico ASC
     return result.recordset;
   }
 
+  // ============================================================
+  // PRODUCCION CONSULTA EXTERNA (CORREGIDO CON LOGICA NSP)
+  // ============================================================
   async getProduccionConsultaExterna(
     fechaInicio: string,
     fechaFin: string,
@@ -259,13 +263,60 @@ FROM (
                  RIGHT('0' + CAST(DAY(pr.fecha) AS VARCHAR(2)), 2)
             ELSE RIGHT('0' + CAST(DAY(pr.fecha) AS VARCHAR(2)), 2)
         END AS Dia,
-        COUNT(CASE WHEN a.FyHFinal IS NOT NULL THEN a.IdAtencion END) AS Cantidad
+        COUNT(CASE 
+            WHEN a.FyHFinal IS NOT NULL 
+            AND CE_NSP.idAtencion IS NULL
+            THEN a.IdAtencion 
+        END) AS Cantidad
     FROM ProgramacionMedica pr
     LEFT JOIN Citas c
         ON c.IdProgramacion = pr.IdProgramacion
     LEFT JOIN Atenciones a
         ON a.IdAtencion = c.IdAtencion
         AND a.IdTipoServicio = 1
+    LEFT JOIN SIGH_EXTERNA.dbo.atencionesCE CE_NSP
+        ON CE_NSP.idAtencion = a.IdAtencion
+        AND (
+            (
+                (' ' + LOWER(ISNULL(CE_NSP.CitaMotivo,'')) + ' ') LIKE '% nsp %'
+                OR LOWER(ISNULL(CE_NSP.CitaMotivo,'')) LIKE '%no se presento%'
+                OR LOWER(ISNULL(CE_NSP.CitaMotivo,'')) LIKE '%no vino%'
+                OR LOWER(ISNULL(CE_NSP.CitaMotivo,'')) LIKE '%no llego%'
+                OR LOWER(ISNULL(CE_NSP.CitaMotivo,'')) LIKE '%no asistio%'
+                OR LOWER(ISNULL(CE_NSP.CitaMotivo,'')) LIKE '%no acudio%'
+                OR LOWER(ISNULL(CE_NSP.CitaMotivo,'')) LIKE '%no se atendio%'
+                OR LOWER(ISNULL(CE_NSP.CitaMotivo,'')) LIKE '%paciente ausente%'
+                OR LOWER(ISNULL(CE_NSP.CitaMotivo,'')) LIKE '%ausente%'
+            )
+            AND
+            (
+                (' ' + LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) + ' ') LIKE '% nsp %'
+                OR LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) LIKE '%no se presento%'
+                OR LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) LIKE '%no vino%'
+                OR LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) LIKE '%no llego%'
+                OR LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) LIKE '%no asistio%'
+                OR LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) LIKE '%no acudio%'
+                OR LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) LIKE '%no se atendio%'
+                OR LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) LIKE '%paciente ausente%'
+                OR LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) LIKE '%ausente%'
+            )
+            AND LOWER(ISNULL(CE_NSP.CitaMotivo,'')) NOT LIKE '%refiere%'
+            AND LOWER(ISNULL(CE_NSP.CitaMotivo,'')) NOT LIKE '%manifiesta%'
+            AND LOWER(ISNULL(CE_NSP.CitaMotivo,'')) NOT LIKE '%presenta%'
+            AND LOWER(ISNULL(CE_NSP.CitaMotivo,'')) NOT LIKE '%acude%'
+            AND LOWER(ISNULL(CE_NSP.CitaMotivo,'')) NOT LIKE '%acudio por%'
+            AND LOWER(ISNULL(CE_NSP.CitaMotivo,'')) NOT LIKE '%consulta por%'
+            AND LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) NOT LIKE '%refiere%'
+            AND LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) NOT LIKE '%manifiesta%'
+            AND LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) NOT LIKE '%presenta%'
+            AND LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) NOT LIKE '%acude%'
+            AND LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) NOT LIKE '%acudio por%'
+            AND LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) NOT LIKE '%consulta por%'
+            AND LEN(LTRIM(RTRIM(ISNULL(CE_NSP.CitaMotivo,'')))) < 80
+            AND LEN(LTRIM(RTRIM(ISNULL(CE_NSP.CitaExamenClinico,'')))) < 80
+            AND (CE_NSP.CitaTratamiento IS NULL OR LEN(LTRIM(RTRIM(CE_NSP.CitaTratamiento))) < 50)
+            AND (CE_NSP.CitaObservaciones IS NULL OR LEN(LTRIM(RTRIM(CE_NSP.CitaObservaciones))) < 50)
+        )
     LEFT JOIN Medicos m
         ON m.IdMedico = pr.IdMedico
     INNER JOIN Empleados e
@@ -313,6 +364,9 @@ ORDER BY Medico, Especialidad
     return result.recordset;
   }
 
+  // ============================================================
+  // CURVA DE CARGA DE PACIENTES (CORREGIDO CON LOGICA NSP)
+  // ============================================================
   async getCurvaCargaPacientes(
     fechaInicio: string,
     fechaFin: string,
@@ -322,10 +376,57 @@ ORDER BY Medico, Especialidad
     const query = `
 SELECT
     RIGHT('0' + CAST(DAY(pr.fecha) AS VARCHAR(2)), 2) AS dia,
-    COUNT(a.IdAtencion) AS atenciones
+    COUNT(CASE 
+        WHEN a.FyHFinal IS NOT NULL 
+        AND CE_NSP.idAtencion IS NULL
+        THEN a.IdAtencion 
+    END) AS atenciones
 FROM ProgramacionMedica pr
 INNER JOIN Citas c ON c.IdProgramacion = pr.IdProgramacion
 INNER JOIN Atenciones a ON a.IdAtencion = c.IdAtencion
+LEFT JOIN SIGH_EXTERNA.dbo.atencionesCE CE_NSP
+    ON CE_NSP.idAtencion = a.IdAtencion
+    AND (
+        (
+            (' ' + LOWER(ISNULL(CE_NSP.CitaMotivo,'')) + ' ') LIKE '% nsp %'
+            OR LOWER(ISNULL(CE_NSP.CitaMotivo,'')) LIKE '%no se presento%'
+            OR LOWER(ISNULL(CE_NSP.CitaMotivo,'')) LIKE '%no vino%'
+            OR LOWER(ISNULL(CE_NSP.CitaMotivo,'')) LIKE '%no llego%'
+            OR LOWER(ISNULL(CE_NSP.CitaMotivo,'')) LIKE '%no asistio%'
+            OR LOWER(ISNULL(CE_NSP.CitaMotivo,'')) LIKE '%no acudio%'
+            OR LOWER(ISNULL(CE_NSP.CitaMotivo,'')) LIKE '%no se atendio%'
+            OR LOWER(ISNULL(CE_NSP.CitaMotivo,'')) LIKE '%paciente ausente%'
+            OR LOWER(ISNULL(CE_NSP.CitaMotivo,'')) LIKE '%ausente%'
+        )
+        AND
+        (
+            (' ' + LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) + ' ') LIKE '% nsp %'
+            OR LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) LIKE '%no se presento%'
+            OR LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) LIKE '%no vino%'
+            OR LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) LIKE '%no llego%'
+            OR LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) LIKE '%no asistio%'
+            OR LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) LIKE '%no acudio%'
+            OR LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) LIKE '%no se atendio%'
+            OR LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) LIKE '%paciente ausente%'
+            OR LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) LIKE '%ausente%'
+        )
+        AND LOWER(ISNULL(CE_NSP.CitaMotivo,'')) NOT LIKE '%refiere%'
+        AND LOWER(ISNULL(CE_NSP.CitaMotivo,'')) NOT LIKE '%manifiesta%'
+        AND LOWER(ISNULL(CE_NSP.CitaMotivo,'')) NOT LIKE '%presenta%'
+        AND LOWER(ISNULL(CE_NSP.CitaMotivo,'')) NOT LIKE '%acude%'
+        AND LOWER(ISNULL(CE_NSP.CitaMotivo,'')) NOT LIKE '%acudio por%'
+        AND LOWER(ISNULL(CE_NSP.CitaMotivo,'')) NOT LIKE '%consulta por%'
+        AND LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) NOT LIKE '%refiere%'
+        AND LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) NOT LIKE '%manifiesta%'
+        AND LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) NOT LIKE '%presenta%'
+        AND LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) NOT LIKE '%acude%'
+        AND LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) NOT LIKE '%acudio por%'
+        AND LOWER(ISNULL(CE_NSP.CitaExamenClinico,'')) NOT LIKE '%consulta por%'
+        AND LEN(LTRIM(RTRIM(ISNULL(CE_NSP.CitaMotivo,'')))) < 80
+        AND LEN(LTRIM(RTRIM(ISNULL(CE_NSP.CitaExamenClinico,'')))) < 80
+        AND (CE_NSP.CitaTratamiento IS NULL OR LEN(LTRIM(RTRIM(CE_NSP.CitaTratamiento))) < 50)
+        AND (CE_NSP.CitaObservaciones IS NULL OR LEN(LTRIM(RTRIM(CE_NSP.CitaObservaciones))) < 50)
+    )
 LEFT JOIN Especialidades esp ON esp.IdEspecialidad = a.IdEspecialidadMedico
 WHERE a.FyHFinal IS NOT NULL
     AND a.IdTipoServicio = 1
