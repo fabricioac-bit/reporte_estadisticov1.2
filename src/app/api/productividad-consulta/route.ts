@@ -56,6 +56,30 @@ export async function GET(request: NextRequest) {
 
   try {
     const { searchParams } = new URL(request.url);
+    const tipo = searchParams.get('tipo');
+
+    if (tipo === 'detalleDia') {
+      const medicoId = searchParams.get('medicoId');
+      const especialidadId = searchParams.get('especialidadId');
+      const fecha = searchParams.get('fecha');
+      const turno = searchParams.get('turno') || 'M';
+
+      if (!medicoId || !especialidadId || !fecha) {
+        return NextResponse.json(
+          { success: false, mensaje: 'Se requieren medicoId, especialidadId y fecha.' },
+          { status: 400 }
+        );
+      }
+
+      const detalle = await service.getDetalleDia(
+        Number(medicoId),
+        Number(especialidadId),
+        fecha,
+        turno
+      );
+      return NextResponse.json({ success: true, data: detalle });
+    }
+
     const mes = searchParams.get('mes');
     const fechaInicioParam = searchParams.get('fechaInicio');
     const fechaFinParam = searchParams.get('fechaFin');

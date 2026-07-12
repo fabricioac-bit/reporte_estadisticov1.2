@@ -6,6 +6,7 @@ import {
   EspecialidadFiltro,
   AnioFiltro,
   MedicoFiltro,
+  DetalleDiaData,
 } from '../repositories/productividad-consulta.repository';
 
 export class ProductividadConsultaService {
@@ -53,5 +54,9 @@ export class ProductividadConsultaService {
     filters: ProduccionConsultaFilters
   ): Promise<Array<{ dia: string; atenciones: number }>> {
     return this.repository.getCurvaCargaPacientes(fechaInicio, fechaFin, filters);
+  }
+
+  async getDetalleDia(medicoId: number, especialidadId: number, fecha: string, turno: string): Promise<DetalleDiaData> {
+    return this.repository.getDetalleDia(medicoId, especialidadId, fecha, turno);
   }
 }
