@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import NavbarUpper from '@/components/layout/NavbarUpper';
+import DetalleDiaModal from '@/components/layout/DetalleDiaModal';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -56,6 +57,14 @@ interface MedicoFiltro {
 
 interface AnioFiltro {
   anio: number;
+}
+
+interface DetalleDiaData {
+  cuposDisponibles: number;
+  citasProgramadas: number;
+  atendidosReales: number;
+  pseudoatendidos: number;
+  productividad: number;
 }
 
 interface FiltrosCarga {
@@ -121,9 +130,9 @@ const obtenerDiasDelRango = (fechaInicio: string, fechaFin: string) => {
 
 const obtenerNombreMes = (fecha: string) => {
   const [, mes] = fecha.split('-').map(Number);
-  const meses = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  const mesesNombres = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
     'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-  return meses[mes - 1] || '';
+  return mesesNombres[mes - 1] || '';
 };
 
 const obtenerColumnaExcel = (index: number) => {
@@ -239,10 +248,16 @@ export default function ProductividadPage() {
   const [turno, setTurno] = useState('Todos');
   const [formato, setFormato] = useState<'tabla' | 'curva'>('tabla');
 
-  // Estado del interruptor de 3 posiciones para las tablas
-  const [tablaActiva, setTablaActiva] = useState<'general' | 'disponibilidad' | 'citas'>('general');
+  // Modal
+  const [modalAbierto, setModalAbierto] = useState(false);
+  const [modalData, setModalData] = useState<DetalleDiaData | null>(null);
+  const [modalMedico, setModalMedico] = useState('');
+  const [modalEspecialidad, setModalEspecialidad] = useState('');
+  const [modalTurno, setModalTurno] = useState('');
+  const [modalDia, setModalDia] = useState('');
+  const [modalFecha, setModalFecha] = useState('');
+  const [loadingModal, setLoadingModal] = useState(false);
 
-  // Coordenadas para el cruzado interactivo condicionado al dígito
   const [celdaHover, setCeldaHover] = useState<{ fila: number; dia: string } | null>(null);
   const [filaHover, setFilaHover] = useState<number | null>(null);
   const [columnaHover, setColumnaHover] = useState<string | null>(null);
@@ -263,7 +278,46 @@ export default function ProductividadPage() {
 
   const handleRefreshData = () => loadData();
 
-  // Simulación de exportación a PDF
+    const abrirModal = async (medico: string, especialidad: string, turno: string, dia: string) => {
+    const medicoEncontrado = medicos.find(m => m.Medico === medico);
+    const especialidadEncontrada = especialidades.find(e => e.Nombre === especialidad);
+    if (!medicoEncontrado || !especialidadEncontrada) return;
+
+    setModalMedico(medico);
+    setModalEspecialidad(especialidad);
+    setModalTurno(turno);
+    setModalDia(dia);
+
+    setModalFecha(`${dia}/${mesFiltro}/${anioFiltro}`);
+
+    setModalAbierto(true);
+    setLoadingModal(true);
+
+    try {
+      const res = await axios.get('/api/productividad-consulta', {
+        params: {
+          tipo: 'detalleDia',
+          medicoId: medicoEncontrado.IdMedico,
+          especialidadId: especialidadEncontrada.IdEspecialidad,
+          fecha: `${anioFiltro}-${mesFiltro}-${dia}`,
+          turno: turno,
+        },
+      });
+      if (res.data.success) {
+        setModalData(res.data.data);
+      }
+    } catch (err) {
+      console.error('Error al cargar detalle del dia:', err);
+    } finally {
+      setLoadingModal(false);
+    }
+  };
+
+  const cerrarModal = () => {
+    setModalAbierto(false);
+    setModalData(null);
+  };
+
   const exportarPDF = () => {
     console.log('Exportación a PDF simulada correctamente.');
   };
@@ -284,7 +338,7 @@ export default function ProductividadPage() {
 
   const exportarExcel = async () => {
     const workbook = new Workbook();
-    const headers = ['Médico', 'Profesión', 'Especialidad', 'Turno', ...diasColumnas, 'TOTAL'];
+    const headers = ['Médico', 'Profesión', 'Especialidad', 'Turno', ...diasColumnas, 'TOTAL', '% Prod'];
     const hojaProduccion = workbook.addWorksheet('Producción');
     hojaProduccion.columns = headers.map((header, index) => ({
       header, key: `c${index}`,
@@ -325,23 +379,11 @@ export default function ProductividadPage() {
           return valor === undefined || valor === null || valor === '' ? null : Number(valor);
         }),
         Number(row.TOTAL ?? 0),
+        Number(row['% Prod'] ?? 0),
       ]);
     });
     hojaProduccion.getRow(1).font = { color: { argb: 'FFFFFFFF' }, bold: true };
     hojaProduccion.views = [{ state: 'frozen', xSplit: 0, ySplit: 3 }];
-    for (let i = 4; i <= hojaProduccion.rowCount; i++) {
-      hojaProduccion.getRow(i).eachCell((cell) => {
-        cell.font = { color: { argb: 'FF000000' } };
-        cell.alignment = { horizontal: typeof cell.value === 'number' ? 'right' : 'left', vertical: 'middle' };
-        if (typeof cell.value === 'number') cell.numFmt = '#,##0';
-        cell.border = {
-          top: { style: 'thin', color: { argb: 'FFE5E7EB' } },
-          left: { style: 'thin', color: { argb: 'FFE5E7EB' } },
-          bottom: { style: 'thin', color: { argb: 'FFE5E7EB' } },
-          right: { style: 'thin', color: { argb: 'FFE5E7EB' } },
-        };
-      });
-    }
     const hojaCurva = workbook.addWorksheet('Curva');
     hojaCurva.columns = [
       { header: 'Día', key: 'dia', width: 12 },
@@ -456,10 +498,9 @@ export default function ProductividadPage() {
         isRefreshLoading={loading}
       />
 
-      {/* ESPACIO EXCLUSIVO PARA FILTROS */}
+      {/* FILTROS */}
       <div className="bg-white border border-slate-100 p-5 rounded-3xl shadow-sm">
         <div className="flex items-end gap-2 flex-wrap">
-          {/* Año */}
           <div className="space-y-1.5 w-[80px]">
             <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Año</label>
             <select
@@ -481,7 +522,6 @@ export default function ProductividadPage() {
             </select>
           </div>
 
-          {/* Mes */}
           <div className="space-y-1.5 w-[100px]">
             <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Mes</label>
             <select
@@ -502,7 +542,6 @@ export default function ProductividadPage() {
             </select>
           </div>
 
-          {/* Departamento */}
           <div className="space-y-1.5 w-[140px]">
             <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Departamento</label>
             <select
@@ -521,7 +560,6 @@ export default function ProductividadPage() {
             </select>
           </div>
 
-          {/* Especialidad */}
           <div className="space-y-1.5 flex-1 min-w-[160px]">
             <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Especialidad</label>
             <select
@@ -539,7 +577,6 @@ export default function ProductividadPage() {
             </select>
           </div>
 
-          {/* Médico */}
           <div className="space-y-1.5 flex-1 min-w-[160px]">
             <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Médico</label>
             <select
@@ -562,7 +599,6 @@ export default function ProductividadPage() {
             </select>
           </div>
 
-          {/* Turno */}
           <div className="space-y-1.5 w-[90px]">
             <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Turno</label>
             <select
@@ -576,7 +612,6 @@ export default function ProductividadPage() {
             </select>
           </div>
 
-          {/* Buscar */}
           <button
             onClick={() => loadData()}
             disabled={!mesSeleccionado}
@@ -586,7 +621,6 @@ export default function ProductividadPage() {
             <span>Buscar</span>
           </button>
 
-          {/* Limpiar — ICONO ERASER */}
           <button
             onClick={() => limpiarFiltros()}
             className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm px-4 py-2 rounded-xl flex items-center gap-1.5 transition border border-slate-200 self-end"
@@ -597,7 +631,7 @@ export default function ProductividadPage() {
         </div>
       </div>
 
-      {/* ESPACIO ABIERTO (SIN CONTENEDOR) PARA VISTAS Y BOTONES DE EXPORTACIÓN */}
+      {/* BOTONES DE VISTA Y EXPORTACION */}
       <div className="flex items-center justify-between px-1">
         <div className="flex gap-2">
           <button
@@ -620,24 +654,12 @@ export default function ProductividadPage() {
           </button>
         </div>
 
-        {/* BOTONES GRUPALES DE EXPORTACIÓN */}
         <div className="flex items-center gap-1">
-          <button 
-            type="button" 
-            onClick={exportarPDF} 
-            className="p-1.5 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg text-xs font-bold transition flex items-center gap-1" 
-            title="Exportar PDF"
-          >
+          <button type="button" onClick={exportarPDF} className="p-1.5 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg text-xs font-bold transition flex items-center gap-1" title="Exportar PDF">
             <FileText className="w-3.5 h-3.5 text-red-500" /> 
             <span className="hidden sm:inline text-[11px]">PDF</span>
           </button>
-          <button 
-            type="button" 
-            onClick={exportarExcel} 
-            disabled={!mesSeleccionado} 
-            className="p-1.5 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg text-xs font-bold transition flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed" 
-            title="Exportar Excel"
-          >
+          <button type="button" onClick={exportarExcel} disabled={!mesSeleccionado} className="p-1.5 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg text-xs font-bold transition flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed" title="Exportar Excel">
             <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" /> 
             <span className="hidden sm:inline text-[11px]">Excel</span>
           </button>
@@ -653,56 +675,12 @@ export default function ProductividadPage() {
       ) : error ? (
         <div className="bg-red-50 border border-red-100 rounded-3xl p-5 text-red-700 text-sm font-semibold">{error}</div>
       ) : formato === 'tabla' ? (
-        <div className="bg-white border border-slate-100 rounded-3xl shadow-sm overflow-hidden space-y-4">
-          
-          {/* SECCIÓN CABECERA + CONTROL INTERRUPTOR DE 3 POSICIONES COMPACTO */}
-          <div className="px-5 pt-5 flex items-center justify-between border-b border-slate-100 pb-4 flex-wrap gap-4">
-            <div className="flex flex-col">
-              <h3 className="font-extrabold text-lg text-slate-900">
-                {tablaActiva === 'general' && 'Producción por Médico (Vista General)'}
-                {tablaActiva === 'disponibilidad' && 'Cupos Disponibles vs Atendidos'}
-                {tablaActiva === 'citas' && 'Pacientes Citados vs Atendidos'}
-              </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
-                {tablaActiva === 'general' && `Atenciones completadas por día. Cabeceras dinámicas del ${diasColumnas[0] || '--'} al ${diasColumnas[diasColumnas.length - 1] || '--'}.`}
-                {tablaActiva === 'disponibilidad' && 'Análisis de cupos libres de programación médica por día.'}
-                {tablaActiva === 'citas' && 'Seguimiento del ausentismo hospitalario por día.'}
-              </p>
-            </div>
-            
-            {/* INTERRUPTOR DE 3 BOTONES COMPACTOS */}
-            <div className="flex bg-slate-100 p-1 rounded-xl shadow-inner">
-              <button
-                type="button"
-                onClick={() => setTablaActiva('general')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  tablaActiva === 'general' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                General
-              </button>
-              <button
-                type="button"
-                onClick={() => setTablaActiva('disponibilidad')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  tablaActiva === 'disponibilidad' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                Disponibilidad
-              </button>
-              <button
-                type="button"
-                onClick={() => setTablaActiva('citas')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  tablaActiva === 'citas' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                Citas
-              </button>
-            </div>
+        <div className="bg-white border border-slate-100 rounded-3xl shadow-sm overflow-hidden">
+          <div className="px-5 pt-5 pb-4 border-b border-slate-100">
+            <h3 className="font-extrabold text-lg text-slate-900">Producción por Médico</h3>
+            <p className="text-xs text-slate-400 mt-0.5">Atenciones reales completadas por día. Haga clic en un número para ver el detalle.</p>
           </div>
 
-          {/* CUADRANTE DE TABLA MULTI-VISTA CON HOVER EN CRUZ INTELIGENTE */}
           <div
             className="overflow-auto max-h-[65vh]"
             onMouseLeave={() => {
@@ -724,83 +702,57 @@ export default function ProductividadPage() {
                     </th>
                   ))}
                   <th className="py-2 px-2 text-center bg-slate-100 font-black text-slate-700 sticky top-0 z-20 text-[10px] min-w-[45px]">TOTAL</th>
+                  <th className="py-2 px-2 text-center bg-slate-100 font-black text-slate-700 sticky top-0 z-20 text-[10px] min-w-[50px]">% Prod</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50 text-slate-700">
                 {produccionFiltrada.length === 0 ? (
                   <tr>
-                    <td colSpan={diasColumnas.length + 5} className="py-10 text-center text-slate-400 text-sm">
+                    <td colSpan={diasColumnas.length + 6} className="py-10 text-center text-slate-400 text-sm">
                       No hay datos para el rango seleccionado.
                     </td>
                   </tr>
                 ) : (
                   produccionFiltrada.map((row, idx) => {
-                    // Evaluamos si esta fila completa debe encenderse en el cruzado sutil
                     const esFilaSombreada = filaHover === idx;
-
                     return (
                       <tr key={idx} className="hover:bg-slate-50/30 transition-colors">
-                        
-                        {/* 1. Celda Médico (Sticky + Dinámica) */}
-                        <td className={`py-2 px-3 font-semibold sticky left-0 z-10 text-[10px] uppercase tracking-tight text-slate-800 transition-colors ${
-                          esFilaSombreada ? 'bg-blue-50/70' : 'bg-white'
-                        }`}>
+                        <td className={`py-2 px-3 font-semibold sticky left-0 z-10 text-[10px] uppercase tracking-tight text-slate-800 transition-colors ${esFilaSombreada ? 'bg-blue-50/70' : 'bg-white'}`}>
                           {row.Medico}
                         </td>
-                        
-                        {/* 2. Celda Profesión (Sticky + Dinámica) */}
-                        <td className={`py-2 px-3 sticky left-[180px] z-10 text-[10px] uppercase tracking-tight transition-colors ${
-                          esFilaSombreada ? 'bg-blue-50/70' : 'bg-white'
-                        }`}>
+                        <td className={`py-2 px-3 sticky left-[180px] z-10 text-[10px] uppercase tracking-tight transition-colors ${esFilaSombreada ? 'bg-blue-50/70' : 'bg-white'}`}>
                           {row.TipoEmpleado || ''}
                         </td>
-                        
-                        {/* 3. Celda Especialidad (Sticky + Dinámica) */}
-                        <td className={`py-2 px-3 sticky left-[290px] z-10 text-[10px] uppercase tracking-tight transition-colors ${
-                          esFilaSombreada ? 'bg-blue-50/70' : 'bg-white'
-                        }`}>
+                        <td className={`py-2 px-3 sticky left-[290px] z-10 text-[10px] uppercase tracking-tight transition-colors ${esFilaSombreada ? 'bg-blue-50/70' : 'bg-white'}`}>
                           {row.Especialidad || 'SIN ESPECIALIDAD'}
                         </td>
-                        
-                        {/* 4. Celda Turno (Sticky + Dinámica) */}
-                        <td className={`py-2 px-3 sticky left-[410px] z-10 transition-colors ${
-                          esFilaSombreada ? 'bg-blue-50/70' : 'bg-white'
-                        }`}>
+                        <td className={`py-2 px-3 sticky left-[410px] z-10 transition-colors ${esFilaSombreada ? 'bg-blue-50/70' : 'bg-white'}`}>
                           <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${row.Turno === 'M' ? 'bg-sky-50 text-sky-700' : 'bg-amber-50 text-amber-700'}`}>
                             {row.Turno === 'M' ? 'M' : 'T'}
                           </span>
                         </td>
-
-                        {/* HOVER INDEPENDIENTE EN CRUZ SOLO SI LA CELDA TIENE DÍGITO */}
                         {diasColumnas.map((dia) => {
                           const valor = row[dia];
                           const conValor = tieneValor(valor);
-                          
-                          const esCeldaExacta = celdaHover?.fila === idx && celdaHover?.dia === dia;
-                          const esMismaFila = filaHover === idx;
-                          const esMismaColumna = columnaHover === dia;
-
                           return (
                             <td
                               key={dia}
-                              className={`py-2 px-1 text-center font-semibold text-[10px] transition-all cursor-default ${
-                                esCeldaExacta && conValor
+                              className={`py-2 px-1 text-center font-semibold text-[10px] transition-all ${conValor ? 'cursor-pointer hover:bg-blue-100 hover:text-blue-700 rounded-sm' : ''} ${
+                                celdaHover?.fila === idx && celdaHover?.dia === dia && conValor
                                   ? 'bg-blue-600 text-white font-bold rounded-sm z-10 scale-105 shadow-sm'
-                                  : esMismaFila && filaHover !== null
-                                  ? 'bg-blue-50/50 text-slate-900'
-                                  : esMismaColumna && columnaHover !== null
-                                  ? 'bg-blue-50/50 text-slate-900'
                                   : ''
                               }`}
+                             onClick={() => {
+  if (conValor) {
+    const diaLimpio = dia.includes('-') ? dia.split('-').pop()!.padStart(2, '0') : dia.padStart(2, '0');
+    abrirModal(row.Medico, row.Especialidad, row.Turno, diaLimpio);
+  }
+}}
                               onMouseEnter={() => {
                                 if (conValor) {
                                   setCeldaHover({ fila: idx, dia });
                                   setFilaHover(idx);
                                   setColumnaHover(dia);
-                                } else {
-                                  setCeldaHover(null);
-                                  setFilaHover(null);
-                                  setColumnaHover(null);
                                 }
                               }}
                             >
@@ -808,23 +760,11 @@ export default function ProductividadPage() {
                             </td>
                           );
                         })}
-
-                        {/* TOTAL integrado al foco de la cruz */}
-                        <td
-                          className={`py-2 px-2 text-center font-black text-[10px] min-w-[45px] transition-all cursor-default ${
-                            celdaHover?.fila === idx && celdaHover?.dia === 'TOTAL'
-                              ? 'bg-blue-600 text-white scale-105 shadow-sm'
-                              : filaHover === idx
-                              ? 'bg-blue-100 text-blue-900'
-                              : 'bg-slate-50 text-slate-900'
-                          }`}
-                          onMouseEnter={() => {
-                            setCeldaHover({ fila: idx, dia: 'TOTAL' });
-                            setFilaHover(idx);
-                            setColumnaHover(null);
-                          }}
-                        >
+                        <td className={`py-2 px-2 text-center font-black text-[10px] min-w-[45px] transition-all bg-slate-50 text-slate-900`}>
                           {row.TOTAL ?? 0}
+                        </td>
+                        <td className="py-2 px-2 text-center font-black text-[10px] min-w-[50px] text-violet-600">
+                          {row['% Prod'] ?? '-'}
                         </td>
                       </tr>
                     );
@@ -835,7 +775,6 @@ export default function ProductividadPage() {
           </div>
         </div>
       ) : (
-        /* VISTA DE LA GRÁFICA / CURVA DE ÁREA */
         <div className="bg-white border border-slate-100 p-6 rounded-3xl shadow-sm space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-4">
             <div>
@@ -876,6 +815,31 @@ export default function ProductividadPage() {
                 </Area>
               </AreaChart>
             </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL */}
+      {modalAbierto && modalData && (
+        <DetalleDiaModal
+          medico={modalMedico}
+          especialidad={modalEspecialidad}
+          turno={modalTurno}
+          dia={modalDia}
+          fecha={modalFecha}
+          data={modalData}
+          onClose={cerrarModal}
+        />
+      )}
+
+      {/* Modal con loading */}
+      {modalAbierto && !modalData && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm" onClick={cerrarModal}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 mx-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex flex-col items-center justify-center py-8">
+              <div className="w-8 h-8 border-3 border-slate-100 border-t-blue-500 rounded-full animate-spin mb-3"></div>
+              <p className="text-slate-500 text-xs font-semibold">Cargando detalle...</p>
+            </div>
           </div>
         </div>
       )}

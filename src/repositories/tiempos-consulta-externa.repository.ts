@@ -54,9 +54,6 @@ export interface TiemposConsultaExternaData {
 
 export class TiemposConsultaExternaRepository {
 
-  // ============================================================
-  // METODO ORIGINAL
-  // ============================================================
   async getTiemposConsultaExterna(fechaInicio: string, fechaFin: string): Promise<TiemposConsultaExternaData> {
     const query = `
 ;WITH BaseCitas AS (
@@ -64,19 +61,17 @@ export class TiemposConsultaExternaRepository {
         a.IdAtencion,
         a.FechaIngreso AS fecha,
         esp.Nombre AS Especialidad,
-
         CASE 
             WHEN ISNULL(a.IdEstadoAtencion, -1) <> 0 
-                 AND a.FyHFinal IS NOT NULL 
+                 AND (a.FyHFinal IS NOT NULL OR a.FechaEgreso IS NOT NULL)
+                 AND vw.idAtencion IS NULL
             THEN 1 ELSE 0 
         END AS Atendida,
-
         CASE 
             WHEN ISNULL(a.IdEstadoAtencion, -1) <> 0 
                  AND a.FyHFinal IS NULL 
             THEN 1 ELSE 0 
         END AS Desierta,
-
         CASE 
             WHEN ISNULL(a.IdEstadoAtencion, -1) = 0 
             THEN 1 ELSE 0 
@@ -84,6 +79,7 @@ export class TiemposConsultaExternaRepository {
     FROM Atenciones a
     INNER JOIN Especialidades esp
         ON esp.IdEspecialidad = a.IdEspecialidadMedico
+    LEFT JOIN dbo.vw_Pseudoatendidos vw ON vw.idAtencion = a.IdAtencion
     WHERE a.EsPacienteExterno <> 1
       AND a.IdTipoServicio = 1
       AND a.FechaIngreso >= @FECHAINICIO
@@ -241,61 +237,16 @@ FROM TopSinAtender
     };
   }
 
-  // ============================================================
-  // PSEUDOATENDIDOS
-  // ============================================================
   async getPseudoatendidos(fechaInicio: string, fechaFin: string): Promise<number> {
     const query = `
       SELECT COUNT(1) AS Pseudoatendidos
-      FROM SIGH_EXTERNA.dbo.AtencionesCE CE
-      INNER JOIN SIGH.dbo.Atenciones A
-          ON CE.idAtencion = A.idAtencion
+      FROM dbo.vw_Pseudoatendidos vw
+      INNER JOIN SIGH.dbo.Atenciones A ON A.idAtencion = vw.idAtencion
       WHERE A.IdTipoServicio = 1
         AND A.EsPacienteExterno <> 1
         AND A.idEstadoAtencion <> 0
         AND A.FechaIngreso >= @FECHAINICIO
         AND A.FechaIngreso < DATEADD(DAY, 1, @FECHAFIN)
-        AND (
-            (
-                (' ' + LOWER(ISNULL(CE.CitaMotivo,'')) + ' ') LIKE '% nsp %'
-                OR LOWER(ISNULL(CE.CitaMotivo,'')) LIKE '%no se presento%'
-                OR LOWER(ISNULL(CE.CitaMotivo,'')) LIKE '%no vino%'
-                OR LOWER(ISNULL(CE.CitaMotivo,'')) LIKE '%no llego%'
-                OR LOWER(ISNULL(CE.CitaMotivo,'')) LIKE '%no asistio%'
-                OR LOWER(ISNULL(CE.CitaMotivo,'')) LIKE '%no acudio%'
-                OR LOWER(ISNULL(CE.CitaMotivo,'')) LIKE '%no se atendio%'
-                OR LOWER(ISNULL(CE.CitaMotivo,'')) LIKE '%paciente ausente%'
-                OR LOWER(ISNULL(CE.CitaMotivo,'')) LIKE '%ausente%'
-            )
-            AND
-            (
-                (' ' + LOWER(ISNULL(CE.CitaExamenClinico,'')) + ' ') LIKE '% nsp %'
-                OR LOWER(ISNULL(CE.CitaExamenClinico,'')) LIKE '%no se presento%'
-                OR LOWER(ISNULL(CE.CitaExamenClinico,'')) LIKE '%no vino%'
-                OR LOWER(ISNULL(CE.CitaExamenClinico,'')) LIKE '%no llego%'
-                OR LOWER(ISNULL(CE.CitaExamenClinico,'')) LIKE '%no asistio%'
-                OR LOWER(ISNULL(CE.CitaExamenClinico,'')) LIKE '%no acudio%'
-                OR LOWER(ISNULL(CE.CitaExamenClinico,'')) LIKE '%no se atendio%'
-                OR LOWER(ISNULL(CE.CitaExamenClinico,'')) LIKE '%paciente ausente%'
-                OR LOWER(ISNULL(CE.CitaExamenClinico,'')) LIKE '%ausente%'
-            )
-            AND LOWER(ISNULL(CE.CitaMotivo,'')) NOT LIKE '%refiere%'
-            AND LOWER(ISNULL(CE.CitaMotivo,'')) NOT LIKE '%manifiesta%'
-            AND LOWER(ISNULL(CE.CitaMotivo,'')) NOT LIKE '%presenta%'
-            AND LOWER(ISNULL(CE.CitaMotivo,'')) NOT LIKE '%acude%'
-            AND LOWER(ISNULL(CE.CitaMotivo,'')) NOT LIKE '%acudio por%'
-            AND LOWER(ISNULL(CE.CitaMotivo,'')) NOT LIKE '%consulta por%'
-            AND LOWER(ISNULL(CE.CitaExamenClinico,'')) NOT LIKE '%refiere%'
-            AND LOWER(ISNULL(CE.CitaExamenClinico,'')) NOT LIKE '%manifiesta%'
-            AND LOWER(ISNULL(CE.CitaExamenClinico,'')) NOT LIKE '%presenta%'
-            AND LOWER(ISNULL(CE.CitaExamenClinico,'')) NOT LIKE '%acude%'
-            AND LOWER(ISNULL(CE.CitaExamenClinico,'')) NOT LIKE '%acudio por%'
-            AND LOWER(ISNULL(CE.CitaExamenClinico,'')) NOT LIKE '%consulta por%'
-            AND LEN(LTRIM(RTRIM(ISNULL(CE.CitaMotivo,'')))) < 80
-            AND LEN(LTRIM(RTRIM(ISNULL(CE.CitaExamenClinico,'')))) < 80
-            AND (CE.CitaTratamiento IS NULL OR LEN(LTRIM(RTRIM(CE.CitaTratamiento))) < 50)
-            AND (CE.CitaObservaciones IS NULL OR LEN(LTRIM(RTRIM(CE.CitaObservaciones))) < 50)
-        )
     `;
     const result = await executeQuery<{ Pseudoatendidos: number }>(query, {
       FECHAINICIO: { type: mssql.Date, value: fechaInicio },
@@ -304,62 +255,18 @@ FROM TopSinAtender
     return result.recordset[0]?.Pseudoatendidos || 0;
   }
 
-  // ============================================================
-  // ATENDIDOS REALES
-  // ============================================================
   async getAtendidosReales(fechaInicio: string, fechaFin: string): Promise<number> {
     const query = `
       SELECT COUNT(1) AS AtendidosReales
-      FROM SIGH_EXTERNA.dbo.AtencionesCE CE
-      INNER JOIN SIGH.dbo.Atenciones A
-          ON CE.idAtencion = A.idAtencion
+      FROM SIGH.dbo.Atenciones A
+      LEFT JOIN dbo.vw_Pseudoatendidos vw ON vw.idAtencion = A.idAtencion
       WHERE A.IdTipoServicio = 1
         AND A.EsPacienteExterno <> 1
         AND A.idEstadoAtencion <> 0
-        AND A.FyHFinal IS NOT NULL
+        AND (A.FyHFinal IS NOT NULL OR A.FechaEgreso IS NOT NULL)
         AND A.FechaIngreso >= @FECHAINICIO
         AND A.FechaIngreso < DATEADD(DAY, 1, @FECHAFIN)
-        AND NOT (
-            (
-                (' ' + LOWER(ISNULL(CE.CitaMotivo,'')) + ' ') LIKE '% nsp %'
-                OR LOWER(ISNULL(CE.CitaMotivo,'')) LIKE '%no se presento%'
-                OR LOWER(ISNULL(CE.CitaMotivo,'')) LIKE '%no vino%'
-                OR LOWER(ISNULL(CE.CitaMotivo,'')) LIKE '%no llego%'
-                OR LOWER(ISNULL(CE.CitaMotivo,'')) LIKE '%no asistio%'
-                OR LOWER(ISNULL(CE.CitaMotivo,'')) LIKE '%no acudio%'
-                OR LOWER(ISNULL(CE.CitaMotivo,'')) LIKE '%no se atendio%'
-                OR LOWER(ISNULL(CE.CitaMotivo,'')) LIKE '%paciente ausente%'
-                OR LOWER(ISNULL(CE.CitaMotivo,'')) LIKE '%ausente%'
-            )
-            AND
-            (
-                (' ' + LOWER(ISNULL(CE.CitaExamenClinico,'')) + ' ') LIKE '% nsp %'
-                OR LOWER(ISNULL(CE.CitaExamenClinico,'')) LIKE '%no se presento%'
-                OR LOWER(ISNULL(CE.CitaExamenClinico,'')) LIKE '%no vino%'
-                OR LOWER(ISNULL(CE.CitaExamenClinico,'')) LIKE '%no llego%'
-                OR LOWER(ISNULL(CE.CitaExamenClinico,'')) LIKE '%no asistio%'
-                OR LOWER(ISNULL(CE.CitaExamenClinico,'')) LIKE '%no acudio%'
-                OR LOWER(ISNULL(CE.CitaExamenClinico,'')) LIKE '%no se atendio%'
-                OR LOWER(ISNULL(CE.CitaExamenClinico,'')) LIKE '%paciente ausente%'
-                OR LOWER(ISNULL(CE.CitaExamenClinico,'')) LIKE '%ausente%'
-            )
-            AND LOWER(ISNULL(CE.CitaMotivo,'')) NOT LIKE '%refiere%'
-            AND LOWER(ISNULL(CE.CitaMotivo,'')) NOT LIKE '%manifiesta%'
-            AND LOWER(ISNULL(CE.CitaMotivo,'')) NOT LIKE '%presenta%'
-            AND LOWER(ISNULL(CE.CitaMotivo,'')) NOT LIKE '%acude%'
-            AND LOWER(ISNULL(CE.CitaMotivo,'')) NOT LIKE '%acudio por%'
-            AND LOWER(ISNULL(CE.CitaMotivo,'')) NOT LIKE '%consulta por%'
-            AND LOWER(ISNULL(CE.CitaExamenClinico,'')) NOT LIKE '%refiere%'
-            AND LOWER(ISNULL(CE.CitaExamenClinico,'')) NOT LIKE '%manifiesta%'
-            AND LOWER(ISNULL(CE.CitaExamenClinico,'')) NOT LIKE '%presenta%'
-            AND LOWER(ISNULL(CE.CitaExamenClinico,'')) NOT LIKE '%acude%'
-            AND LOWER(ISNULL(CE.CitaExamenClinico,'')) NOT LIKE '%acudio por%'
-            AND LOWER(ISNULL(CE.CitaExamenClinico,'')) NOT LIKE '%consulta por%'
-            AND LEN(LTRIM(RTRIM(ISNULL(CE.CitaMotivo,'')))) < 80
-            AND LEN(LTRIM(RTRIM(ISNULL(CE.CitaExamenClinico,'')))) < 80
-            AND (CE.CitaTratamiento IS NULL OR LEN(LTRIM(RTRIM(CE.CitaTratamiento))) < 50)
-            AND (CE.CitaObservaciones IS NULL OR LEN(LTRIM(RTRIM(CE.CitaObservaciones))) < 50)
-        )
+        AND vw.idAtencion IS NULL
     `;
     const result = await executeQuery<{ AtendidosReales: number }>(query, {
       FECHAINICIO: { type: mssql.Date, value: fechaInicio },
@@ -368,9 +275,6 @@ FROM TopSinAtender
     return result.recordset[0]?.AtendidosReales || 0;
   }
 
-  // ============================================================
-  // NO ATENDIDOS
-  // ============================================================
   async getNoAtendidos(fechaInicio: string, fechaFin: string): Promise<number> {
     const query = `
       SELECT COUNT(1) AS NoAtendidos
@@ -391,9 +295,6 @@ FROM TopSinAtender
     return result.recordset[0]?.NoAtendidos || 0;
   }
 
-  // ============================================================
-  // NUEVO: TOP 5 DIAGNOSTICOS POR ESPECIALIDAD
-  // ============================================================
   async getTopDiagnosticos(fechaInicio: string, fechaFin: string, especialidadId?: number): Promise<DiagnosticoTop[]> {
     const query = `
       SELECT *
@@ -414,10 +315,12 @@ FROM TopSinAtender
               ON d.IdDiagnostico = ad.IdDiagnostico
           INNER JOIN Especialidades es 
               ON es.IdEspecialidad = a.IdEspecialidadMedico
+          LEFT JOIN dbo.vw_Pseudoatendidos vw ON vw.idAtencion = a.IdAtencion
           WHERE a.EsPacienteExterno <> 1    
             AND a.idEstadoAtencion <> 0
             AND a.IdTipoServicio = 1
-            AND a.FyHFinal IS NOT NULL
+            AND (a.FyHFinal IS NOT NULL OR a.FechaEgreso IS NOT NULL)
+            AND vw.idAtencion IS NULL
             AND a.FechaIngreso >= @FECHAINICIO
             AND a.FechaIngreso < DATEADD(DAY, 1, @FECHAFIN)
             AND (@ESPECIALIDAD_ID IS NULL OR es.IdEspecialidad = @ESPECIALIDAD_ID)
@@ -440,9 +343,6 @@ FROM TopSinAtender
     return result.recordset;
   }
 
-  // ============================================================
-  // NUEVO: DEPARTAMENTOS PARA FILTRO
-  // ============================================================
   async getDepartamentos(fechaInicio: string, fechaFin: string): Promise<DepartamentoFiltro[]> {
     const query = `
       SELECT DISTINCT
@@ -469,9 +369,6 @@ FROM TopSinAtender
     return result.recordset;
   }
 
-  // ============================================================
-  // NUEVO: ESPECIALIDADES PARA FILTRO
-  // ============================================================
   async getEspecialidades(fechaInicio: string, fechaFin: string, departamentoId?: number): Promise<EspecialidadFiltro[]> {
     const query = `
       SELECT DISTINCT
