@@ -36,9 +36,11 @@ export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const [proEstrategicosOpen, setProEstrategicosOpen] = useState(false);
 
   // Estados para los submódulos de Producción Médica (Nivel 1)
-  const [consultaExtOpen, setConsultaExtOpen] = useState(true);
+  const [consultaExtOpen, setConsultaExtOpen] = useState(false);
   const [emergenciaOpen, setEmergenciaOpen] = useState(false);
   const [hospitalizacionOpen, setHospitalizacionOpen] = useState(false);
+  const [farmaciaOpen, setFarmaciaOpen] = useState(false);
+  const [medicinaOpen, setMedicinaOpen] = useState(false);
 
   const isActive = (path: string) => pathname === path;
 
@@ -222,7 +224,7 @@ export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
                         }`}
                       >
                         <ClipboardList className="w-3.5 h-3.5" />
-                        <span>Giro de Camas</span>
+                        <span>Produccion Hospitalizacion</span>
                       </button>
                     </li>
                     <li>
@@ -234,13 +236,98 @@ export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
                         }`}
                       >
                         <Syringe className="w-3.5 h-3.5" />
-                        <span>Promedio de Estancia</span>
+                        <span>Giro de camas</span>
                       </button>
                     </li>
                   </ul>
                 )}
               </li>
+            {/* SUBMÓDULO: FARMACIA */}
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setFarmaciaOpen(!farmaciaOpen)}
+                  className="w-full flex items-center justify-between rounded-xl px-3 py-1 text-left text-slate-400 hover:text-slate-200 transition"
+                >
+                  <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Farmacia</span>
+                  </span>
+                  <ChevronDown className={`w-3.5 h-3.5 text-slate-500 transition-transform duration-200 ${farmaciaOpen ? 'rotate-180' : ''}`} />
+                </button>
 
+                {farmaciaOpen && (
+                  <ul className="mt-1 pl-2 space-y-1 bg-slate-950/20 rounded-xl p-1 border border-slate-900/60">
+                    <li>
+                      <button 
+                        type="button"
+                        onClick={() => router.push('/dashboard/produccion-medica/farmacia/medicamentos')}
+                        className={`w-full flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition ${
+                          isActive('/dashboard/produccion-medica/farmacia/medicamentos') ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+                        }`}
+                      >
+                        <Stethoscope className="w-3.5 h-3.5" />
+                        <span>Medicamentos</span>
+                      </button>
+                    </li>
+                    <li>
+                      <button 
+                        type="button"
+                        onClick={() => router.push('/dashboard/produccion-medica/farmacia/stock')}
+                        className={`w-full flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition ${
+                          isActive('/dashboard/produccion-medica/farmacia/stock') ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+                        }`}
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>Stock de medicamentos</span>
+                      </button>
+                    </li>
+                  </ul>
+                )}
+              </li>
+              {/* SUBMÓDULO: MEDICINA */}
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setMedicinaOpen(!medicinaOpen)}
+                  className="w-full flex items-center justify-between rounded-xl px-3 py-1 text-left text-slate-400 hover:text-slate-200 transition"
+                >
+                  <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Laboratorio</span>
+                  </span>
+                  <ChevronDown className={`w-3.5 h-3.5 text-slate-500 transition-transform duration-200 ${medicinaOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {medicinaOpen && (
+                  <ul className="mt-1 pl-2 space-y-1 bg-slate-950/20 rounded-xl p-1 border border-slate-900/60">
+                    <li>
+                      <button 
+                        type="button"
+                        onClick={() => router.push('/dashboard/produccion-medica/medicina/examenes')}
+                        className={`w-full flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition ${
+                          isActive('/dashboard/produccion-medica/medicina/examenes') ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+                        }`}
+                      >
+                        <Stethoscope className="w-3.5 h-3.5" />
+                        <span>Examenes</span>
+                      </button>
+                    </li>
+                    <li>
+                      <button 
+                        type="button"
+                        onClick={() => router.push('/dashboard/produccion-medica/medicina/stockexamenes')}
+                        className={`w-full flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition ${
+                          isActive('/dashboard/produccion-medica/medicina/stockexamenes') ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+                        }`}
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>Stock de examenes</span>
+                      </button>
+                    </li>
+                  </ul>
+                )}
+              </li>
             </ul>
           )}
         </div>

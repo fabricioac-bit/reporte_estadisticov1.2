@@ -490,6 +490,13 @@ export default function FrecuenciaAtencionesPage() {
         </div>
       </div>
 
+      {loading ? (
+        <div className="min-h-[300px] flex flex-col items-center justify-center bg-white border border-slate-100 rounded-3xl p-10 shadow-sm">
+          <div className="w-10 h-10 border-4 border-slate-100 border-t-blue-600 rounded-full animate-spin mb-3"></div>
+          <p className="text-slate-500 text-sm font-semibold">Cargando datos de producción...</p>
+        </div>
+      ) : (
+      <>
       {/* KPIs DE RENDIMIENTO */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
         <div className="bg-gradient-to-br from-blue-600 to-blue-700 p-3 rounded-xl shadow-md flex items-center gap-2.5 transition-all duration-300 hover:-translate-y-1.5">
@@ -873,6 +880,8 @@ export default function FrecuenciaAtencionesPage() {
             <p className="text-xs text-slate-700 font-medium leading-relaxed">{resumenDemanda}</p>
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   );
