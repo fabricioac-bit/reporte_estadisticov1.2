@@ -38,6 +38,7 @@ export interface TriajeResponse {
   };
   kpis: TriajeKPIs;
   grafico: Array<{ estado: string; pacientes: number }>;
+  graficoServicios: Array<{ servicio: string; pacientes: number }>;
   tabla: TriajeTablaItem[];
 }
 

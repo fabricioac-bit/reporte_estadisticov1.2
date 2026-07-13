@@ -12,9 +12,7 @@ import {
   Tooltip,
   CartesianGrid,
   LabelList,
-  Cell,
-  PieChart,
-  Pie
+  Cell
 } from 'recharts';
 import {
   Scale,
@@ -34,13 +32,18 @@ import {
   ChevronLeft
 } from 'lucide-react';
 
+const obtenerEtiquetaTooltip = (payload: any) => {
+  if (!payload || !payload.length) return '';
+  return payload[0].payload.servicio ?? payload[0].payload.estado ?? '';
+};
+
 const CustomTooltip = ({ active, payload, label }: any) => {
   if (active && payload && payload.length) {
     return (
       <div className="bg-white border border-slate-200 p-2 rounded-lg shadow-lg max-w-xs pointer-events-none z-50">
         <p className="text-[10px] font-bold text-slate-900 uppercase tracking-wider mb-1 flex items-center gap-1">
           <span className="w-1.5 h-3 bg-blue-600 rounded-full inline-block"></span>
-          {label || payload[0].payload.estado}
+          {label || obtenerEtiquetaTooltip(payload)}
         </p>
         <div className="border-t border-slate-100 pt-1 space-y-1">
           {payload.map((item: any, index: number) => (
@@ -94,6 +97,7 @@ export default function TriajeNutricionalPage() {
   });
   
   const [datosGrafico, setDatosGrafico] = useState<any[]>([]);
+  const [datosGraficoServicios, setDatosGraficoServicios] = useState<any[]>([]);
   const [datosTabla, setDatosTabla] = useState<any[]>([]);
 
   // Control secuencial de paginación local
@@ -117,6 +121,7 @@ export default function TriajeNutricionalPage() {
       
       if (data.kpis) setKpis(data.kpis);
       if (data.grafico) setDatosGrafico(data.grafico);
+      if (data.graficoServicios) setDatosGraficoServicios(data.graficoServicios);
       if (data.tabla) setDatosTabla(data.tabla);
       
       setPaginaActual(1); 
@@ -165,6 +170,11 @@ export default function TriajeNutricionalPage() {
     return '#991b1b';
   };
 
+  const obtenerEtiquetaTooltip = (payload: any) => {
+    if (!payload || !payload.length) return '';
+    return payload[0].payload.servicio ?? payload[0].payload.estado ?? '';
+  };
+
   const obtenerEstilosBadge = (estado: string) => {
     const norm = estado.toLowerCase();
     if (norm.includes('normal')) return 'text-emerald-700 bg-emerald-50 border-emerald-100';
@@ -176,6 +186,7 @@ export default function TriajeNutricionalPage() {
   };
 
   const totalPacientesGrafico = datosGrafico.reduce((acc, curr) => acc + (curr.pacientes || 0), 0);
+  const totalPacientesPorServicio = datosGraficoServicios.reduce((acc, curr) => acc + (curr.pacientes || 0), 0);
   const totalMalnutricionExceso = kpis.sobrepeso + kpis.obesidadTotal;
   const tasaExceso = kpis.totalMes > 0 ? ((totalMalnutricionExceso / kpis.totalMes) * 100).toFixed(1) : '0.0';
 
@@ -374,6 +385,13 @@ export default function TriajeNutricionalPage() {
         </div>
       </div>
 
+      {loading ? (
+        <div className="min-h-[300px] flex flex-col items-center justify-center bg-white border border-slate-100 rounded-3xl p-10 shadow-sm">
+          <div className="w-10 h-10 border-4 border-slate-100 border-t-blue-600 rounded-full animate-spin mb-3"></div>
+          <p className="text-slate-500 text-sm font-semibold">Cargando datos de triaje...</p>
+        </div>
+      ) : (
+      <>
       {/* TARJETAS DE INDICADORES (KPIs) */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
         <div className="bg-gradient-to-br from-blue-600 to-blue-700 p-3 rounded-xl shadow-md flex items-center gap-2.5 transition-all duration-300 hover:-translate-y-1">
@@ -479,31 +497,46 @@ export default function TriajeNutricionalPage() {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-                <div className="sm:col-span-5 w-full h-[180px] flex items-center justify-center relative">
+                <div className="sm:col-span-5 w-full h-[220px]">
                   <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
+                    <BarChart
+                      data={datosGraficoServicios}
+                      layout="vertical"
+                      margin={{ top: 10, right: 10, left: 10, bottom: 10 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                      <XAxis type="number" stroke="#94a3b8" fontSize={9} tickLine={false} axisLine={false} />
+                      <YAxis
+                        type="category"
+                        dataKey="servicio"
+                        width={140}
+                        stroke="#475569"
+                        fontSize={10}
+                        tickLine={false}
+                        axisLine={false}
+                      />
                       <Tooltip content={<CustomTooltip />} />
-                      <Pie data={datosGrafico} dataKey="pacientes" nameKey="estado" cx="50%" cy="50%" innerRadius={45} outerRadius={65} paddingAngle={2}>
-                        {datosGrafico.map((entry: any, index: number) => (
-                          <Cell key={`cell-${index}`} fill={obtenerColorHexEstado(entry.estado)} strokeWidth={1} stroke="#fff" />
+                      <Bar dataKey="pacientes" fill="#2563eb" radius={[8, 8, 8, 8]} barSize={18}>
+                        {datosGraficoServicios.map((entry: any, index: number) => (
+                          <Cell key={`cell-${index}`} fill="#2563eb" />
                         ))}
-                      </Pie>
-                      <text x="50%" y="45%" textAnchor="middle" dominantBaseline="middle" className="fill-slate-400 text-[8px] font-bold uppercase tracking-wider">Total</text>
-                      <text x="50%" y="58%" textAnchor="middle" dominantBaseline="middle" className="fill-slate-800 text-lg font-black">{totalPacientesGrafico}</text>
-                    </PieChart>
+                      </Bar>
+                    </BarChart>
                   </ResponsiveContainer>
                 </div>
 
-                <div className="sm:col-span-7 space-y-1.5">
-                  {datosGrafico.map((item: any, index: number) => (
+                <div className="sm:col-span-7 space-y-2">
+                  {datosGraficoServicios.slice(0, 6).map((item: any, index: number) => (
                     <div key={index} className="bg-slate-50 border border-slate-150 p-2 rounded-lg flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full" style={{ backgroundColor: obtenerColorHexEstado(item.estado) }} />
-                        <span className="font-semibold text-slate-700">{item.estado}</span>
+                      <div className="flex-1 min-w-0">
+                        <p className="truncate font-semibold text-slate-800">{item.servicio}</p>
                       </div>
-                      <span className="font-bold text-slate-900">{item.pacientes || 0} <span className="text-[10px] text-slate-400 font-normal">pts</span></span>
+                      <span className="font-bold text-slate-900">{item.pacientes}</span>
                     </div>
                   ))}
+                  {datosGraficoServicios.length === 0 && (
+                    <div className="text-slate-500 text-xs">No hay datos de servicios para este periodo.</div>
+                  )}
                 </div>
               </div>
             </div>
@@ -672,6 +705,8 @@ export default function TriajeNutricionalPage() {
           </p>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }

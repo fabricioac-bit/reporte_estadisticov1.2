@@ -95,6 +95,16 @@ export class TriajeService {
       { estado: 'Obesidad III', pacientes: registros.filter((row) => row.EstadoNutricional === 'Obesidad III').length },
     ];
 
+    const servicioMap = registros.reduce<Record<string, number>>((acc, row) => {
+      const servicioNombre = row.AreaTriaje || 'NO ESPECIFICADO';
+      acc[servicioNombre] = (acc[servicioNombre] || 0) + 1;
+      return acc;
+    }, {});
+
+    const graficoServicios = Object.entries(servicioMap)
+      .map(([servicio, pacientes]) => ({ servicio, pacientes }))
+      .sort((a, b) => b.pacientes - a.pacientes);
+
     let tabla = this.mapearTabla(registros);
     if (params.estadoNutricional && params.estadoNutricional !== 'Todos') {
       tabla = tabla.filter((item) => item.estadoNutricional.toLowerCase() === params.estadoNutricional!.toLowerCase());
@@ -107,6 +117,7 @@ export class TriajeService {
       },
       kpis,
       grafico,
+      graficoServicios,
       tabla,
     };
   }
