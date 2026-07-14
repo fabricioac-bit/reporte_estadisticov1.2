@@ -381,7 +381,7 @@ FROM TopSinAtender
       INNER JOIN DepartamentosHospital d
           ON d.IdDepartamento = esp.IdDepartamento
       WHERE a.FyHFinal IS NOT NULL
-        AND a.IdTipoServicio = 1
+        AND a.IdTipoServicio = 1   
         AND a.EsPacienteExterno <> 1
         AND a.idEstadoAtencion <> 0
         AND a.FechaIngreso >= @FECHAINICIO

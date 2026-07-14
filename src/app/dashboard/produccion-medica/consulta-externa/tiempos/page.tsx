@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import NavbarUpper from '@/components/layout/NavbarUpper';
 import {
@@ -29,6 +29,8 @@ import {
   X,
 } from 'lucide-react';
 import { Workbook } from 'exceljs';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 
 interface IndicadoresConsultaExterna {
   CitasTotales: number;
@@ -97,11 +99,12 @@ export default function TiemposPage() {
   const [vistaActiva, setVistaActiva] = useState<'graficos' | 'tablas'>('graficos');
   const [tabActivo, setTabActivo] = useState<TabActivo>('eliminadas');
 
-  // Estados para filtros de diagnosticos
   const [departamentoSeleccionado, setDepartamentoSeleccionado] = useState<number | null>(null);
   const [especialidadSeleccionada, setEspecialidadSeleccionada] = useState<number | null>(null);
   const [especialidadesFiltradas, setEspecialidadesFiltradas] = useState<EspecialidadFiltro[]>([]);
   const [loadingDiagnosticos, setLoadingDiagnosticos] = useState(false);
+
+  const tablaRef = useRef<HTMLDivElement>(null);
 
   const loadData = async () => {
     setLoading(true);
@@ -124,7 +127,6 @@ export default function TiemposPage() {
     }
   };
 
-  // Cargar diagnosticos filtrados por especialidad
   const loadDiagnosticos = async (especialidadId?: number) => {
     if (!especialidadId) return;
     setLoadingDiagnosticos(true);
@@ -150,7 +152,6 @@ export default function TiemposPage() {
     }
   };
 
-  // Cuando cambia el departamento, filtrar especialidades localmente y resetear seleccion
   const handleDepartamentoChange = (departamentoId: number | null) => {
     setDepartamentoSeleccionado(departamentoId);
     setEspecialidadSeleccionada(null);
@@ -162,10 +163,13 @@ export default function TiemposPage() {
       } else {
         setEspecialidadesFiltradas(data.especialidades);
       }
+      setData({
+        ...data,
+        topDiagnosticos: [],
+      });
     }
   };
 
-  // Cuando cambia la especialidad, cargar diagnosticos
   const handleEspecialidadChange = (especialidadId: number | null) => {
     setEspecialidadSeleccionada(especialidadId);
     if (especialidadId) {
@@ -178,7 +182,6 @@ export default function TiemposPage() {
     }
   };
 
-  // Limpiar filtros
   const handleLimpiarFiltros = () => {
     setDepartamentoSeleccionado(null);
     setEspecialidadSeleccionada(null);
@@ -193,133 +196,189 @@ export default function TiemposPage() {
 
   useEffect(() => {
     loadData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const topEliminadasOrdenado = [...(data?.topEliminadas ?? [])].sort((a, b) => b.Eliminadas - a.Eliminadas);
   const topSinAtenderOrdenado = [...(data?.topSinAtender ?? [])].sort((a, b) => b.SinAtender - a.SinAtender);
 
-  const todoEliminadasOrdenado = [...(data?.todoEliminadas ?? data?.topEliminadas ?? [])].sort((a, b) => b.Eliminadas - a.Eliminadas);
-  const todoSinAtenderOrdenado = [...(data?.todoSinAtender ?? data?.topSinAtender ?? [])].sort((a, b) => b.SinAtender - a.SinAtender);
-
   const exportarPDF = () => {
     if (!data) return;
+    const doc = new jsPDF('portrait', 'mm', 'a4');
 
-    const loadHtml2Pdf = () => new Promise<void>((resolve, reject) => {
-      if ((window as any).html2pdf) return resolve();
-      const script = document.createElement('script');
-      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.9.2/html2pdf.bundle.min.js';
-      script.onload = () => resolve();
-      script.onerror = () => reject(new Error('Error al cargar html2pdf'));
-      document.head.appendChild(script);
+    // KPIs
+    doc.setFontSize(14);
+    doc.setTextColor(29, 78, 216);
+    doc.text('INDICADORES DE CONSULTA EXTERNA', 14, 12);
+    doc.setFontSize(8);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Período: ${fechaInicio} al ${fechaFin}`, 14, 18);
+
+    const kpiHeaders = ['Indicador', 'Valor'];
+    const kpiRows = [
+      ['Citas Totales', data.indicadores.CitasTotales],
+      ['Atendidos Reales', data.indicadores.CitasAtendidas],
+      ['Pseudoatendidos', data.indicadores.CitasPseudoatendidas],
+      ['No Atendidos', data.indicadores.CitasNoAtendidos],
+      ['Eliminadas', data.indicadores.CitasEliminadas],
+    ];
+
+    autoTable(doc, {
+      head: [kpiHeaders],
+      body: kpiRows,
+      startY: 22,
+      styles: { fontSize: 8 },
+      headStyles: { fillColor: [29, 78, 216], textColor: 255, fontStyle: 'bold' },
+      margin: { left: 14, right: 14 },
     });
 
-    loadHtml2Pdf().then(() => {
-      const container = document.createElement('div');
-      container.style.padding = '12px';
-      container.style.fontFamily = 'Arial, sans-serif';
-      container.innerHTML = `
-        <h2 style="text-align: center; margin-bottom: 20px; font-size: 18px; font-weight: bold;">
-          Indicadores de Consulta Externa
-        </h2>
-        <p style="text-align: center; margin-bottom: 20px; font-size: 12px; color: #666;">
-          Período: ${fechaInicio} al ${fechaFin}
-        </p>
-        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
-          <thead>
-            <tr style="background-color: #1d4ed8; color: white;">
-              <th style="border: 1px solid #ccc; padding: 8px; text-align: left; font-weight: bold;">Indicador</th>
-              <th style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold;">Valor</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr><td style="border: 1px solid #ccc; padding: 8px;">Citas Totales</td><td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold;">${data.indicadores.CitasTotales}</td></tr>
-            <tr><td style="border: 1px solid #ccc; padding: 8px;">Atendidos Reales</td><td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold; color: #059669;">${data.indicadores.CitasAtendidas}</td></tr>
-            <tr><td style="border: 1px solid #ccc; padding: 8px;">Pseudoatendidos</td><td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold; color: #dc2626;">${data.indicadores.CitasPseudoatendidas}</td></tr>
-            <tr><td style="border: 1px solid #ccc; padding: 8px;">No Atendidos</td><td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold; color: #d97706;">${data.indicadores.CitasNoAtendidos}</td></tr>
-            <tr><td style="border: 1px solid #ccc; padding: 8px;">Eliminadas</td><td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold; color: #4b5563;">${data.indicadores.CitasEliminadas}</td></tr>
-          </tbody>
-        </table>
-        <h3 style="margin-top: 30px; margin-bottom: 15px; font-size: 14px; font-weight: bold;">Top 5 Diagnósticos por Especialidad</h3>
-        <table style="width: 100%; border-collapse: collapse;">
-          <thead>
-            <tr style="background-color: #1d4ed8; color: white;">
-              <th style="border: 1px solid #ccc; padding: 8px; text-align: left; font-weight: bold;">Especialidad</th>
-              <th style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold;">CIE-10</th>
-              <th style="border: 1px solid #ccc; padding: 8px; text-align: left; font-weight: bold;">Diagnóstico</th>
-              <th style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold;">Frec.</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${data.topDiagnosticos?.map(item => `
-              <tr>
-                <td style="border: 1px solid #ccc; padding: 8px;">${item.EspecialidadMedico}</td>
-                <td style="border: 1px solid #ccc; padding: 8px; text-align: center;">${item.CodigoCIE2004}</td>
-                <td style="border: 1px solid #ccc; padding: 8px;">${item.Descripcion}</td>
-                <td style="border: 1px solid #ccc; padding: 8px; text-align: center; font-weight: bold; color: #2563eb;">${item.Frecuencia}</td>
-              </tr>
-            `).join('') || '<tr><td colspan="4" style="border: 1px solid #ccc; padding: 8px; text-align: center;">Sin datos</td></tr>'}
-          </tbody>
-        </table>
-      `;
-      const opt = {
-        margin: 10,
-        filename: `Indicadores_Consulta_Externa_${fechaInicio}_a_${fechaFin}.pdf`,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2 },
-        jsPDF: { unit: 'pt', format: 'a4', orientation: 'portrait' }
-      };
-      (window as any).html2pdf().set(opt).from(container).save();
-    });
+    let finalY = (doc as any).lastAutoTable.finalY + 6;
+
+    // Tabla según tab activo
+    if (tabActivo === 'eliminadas') {
+      doc.setFontSize(11);
+      doc.setTextColor(220, 38, 38);
+      doc.text('Especialidades que más eliminaron', 14, finalY);
+      finalY += 5;
+
+      const headers = ['#', 'Especialidad', 'Eliminadas', 'Total Citas'];
+      const rows = topEliminadasOrdenado.map((item, i) => [i + 1, item.Especialidad, item.Eliminadas, item.TotalCitas]);
+
+      autoTable(doc, {
+        head: [headers],
+        body: rows,
+        startY: finalY,
+        styles: { fontSize: 7 },
+        headStyles: { fillColor: [220, 38, 38], textColor: 255, fontStyle: 'bold' },
+        margin: { left: 14, right: 14 },
+      });
+    }
+
+    if (tabActivo === 'ausentes') {
+      doc.setFontSize(11);
+      doc.setTextColor(217, 119, 6);
+      doc.text('Especialidades con más citas ausentes', 14, finalY);
+      finalY += 5;
+
+      const headers = ['#', 'Especialidad', 'Ausentes', 'Total Citas'];
+      const rows = topSinAtenderOrdenado.map((item, i) => [i + 1, item.Especialidad, item.SinAtender, item.TotalCitas]);
+
+      autoTable(doc, {
+        head: [headers],
+        body: rows,
+        startY: finalY,
+        styles: { fontSize: 7 },
+        headStyles: { fillColor: [217, 119, 6], textColor: 255, fontStyle: 'bold' },
+        margin: { left: 14, right: 14 },
+      });
+    }
+
+    if (tabActivo === 'diagnosticos' && especialidadSeleccionada && data.topDiagnosticos?.length > 0) {
+      doc.setFontSize(11);
+      doc.setTextColor(37, 99, 235);
+      doc.text('Top 5 Diagnósticos por Especialidad', 14, finalY);
+      finalY += 5;
+
+      const headers = ['CIE-10', 'Diagnóstico', 'Frec.'];
+      const rows = data.topDiagnosticos.map(item => [item.CodigoCIE2004, item.Descripcion, item.Frecuencia]);
+
+      autoTable(doc, {
+        head: [headers],
+        body: rows,
+        startY: finalY,
+        styles: { fontSize: 7 },
+        headStyles: { fillColor: [37, 99, 235], textColor: 255, fontStyle: 'bold' },
+        margin: { left: 14, right: 14 },
+      });
+    }
+
+    doc.save(`Indicadores_CE_${fechaInicio}_a_${fechaFin}.pdf`);
   };
 
   const exportarExcel = async () => {
     if (!data) return;
-
     const workbook = new Workbook();
 
-    const hojaResumen = workbook.addWorksheet('Indicadores');
-    hojaResumen.columns = [
+    // Hoja KPIs
+    const hojaKpi = workbook.addWorksheet('KPIs');
+    hojaKpi.columns = [
       { header: 'Indicador', key: 'indicador', width: 25 },
       { header: 'Valor', key: 'valor', width: 15 },
     ];
-    const filaResumen = hojaResumen.addRow(['Indicador', 'Valor']);
-    filaResumen.eachCell((cell) => {
+    const filaKpi = hojaKpi.addRow(['Indicador', 'Valor']);
+    filaKpi.eachCell((cell) => {
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D4ED8' } };
       cell.font = { color: { argb: 'FFFFFFFF' }, bold: true };
       cell.alignment = { horizontal: 'center', vertical: 'middle' };
     });
-    hojaResumen.addRow(['Citas Totales', data.indicadores.CitasTotales]);
-    hojaResumen.addRow(['Atendidos Reales', data.indicadores.CitasAtendidas]);
-    hojaResumen.addRow(['Pseudoatendidos', data.indicadores.CitasPseudoatendidas]);
-    hojaResumen.addRow(['No Atendidos', data.indicadores.CitasNoAtendidos]);
-    hojaResumen.addRow(['Eliminadas', data.indicadores.CitasEliminadas]);
+    hojaKpi.addRow(['Citas Totales', data.indicadores.CitasTotales]);
+    hojaKpi.addRow(['Atendidos Reales', data.indicadores.CitasAtendidas]);
+    hojaKpi.addRow(['Pseudoatendidos', data.indicadores.CitasPseudoatendidas]);
+    hojaKpi.addRow(['No Atendidos', data.indicadores.CitasNoAtendidos]);
+    hojaKpi.addRow(['Eliminadas', data.indicadores.CitasEliminadas]);
 
-    const hojaDiag = workbook.addWorksheet('Top Diagnosticos');
-    hojaDiag.columns = [
-      { header: 'Especialidad', key: 'especialidad', width: 30 },
-      { header: 'Codigo CIE-10', key: 'cie10', width: 15 },
-      { header: 'Diagnostico', key: 'diagnostico', width: 50 },
-      { header: 'Frecuencia', key: 'frecuencia', width: 15 },
-    ];
-    const filaDiag = hojaDiag.addRow(['Especialidad', 'Codigo CIE-10', 'Diagnostico', 'Frecuencia']);
-    filaDiag.eachCell((cell) => {
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D4ED8' } };
-      cell.font = { color: { argb: 'FFFFFFFF' }, bold: true };
-      cell.alignment = { horizontal: 'center', vertical: 'middle' };
-    });
-    data.topDiagnosticos?.forEach((item) => {
-      hojaDiag.addRow([item.EspecialidadMedico, item.CodigoCIE2004, item.Descripcion, item.Frecuencia]);
-    });
+    // Hoja según tab activo
+    if (tabActivo === 'eliminadas') {
+      const hoja = workbook.addWorksheet('Eliminadas');
+      hoja.columns = [
+        { header: '#', key: 'num', width: 5 },
+        { header: 'Especialidad', key: 'esp', width: 30 },
+        { header: 'Eliminadas', key: 'elim', width: 15 },
+        { header: 'Total Citas', key: 'total', width: 15 },
+      ];
+      const fila = hoja.addRow(['#', 'Especialidad', 'Eliminadas', 'Total Citas']);
+      fila.eachCell((cell) => {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDC2626' } };
+        cell.font = { color: { argb: 'FFFFFFFF' }, bold: true };
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      });
+      topEliminadasOrdenado.forEach((item, i) => {
+        hoja.addRow([i + 1, item.Especialidad, item.Eliminadas, item.TotalCitas]);
+      });
+    }
+
+    if (tabActivo === 'ausentes') {
+      const hoja = workbook.addWorksheet('Ausentes');
+      hoja.columns = [
+        { header: '#', key: 'num', width: 5 },
+        { header: 'Especialidad', key: 'esp', width: 30 },
+        { header: 'Ausentes', key: 'aus', width: 15 },
+        { header: 'Total Citas', key: 'total', width: 15 },
+      ];
+      const fila = hoja.addRow(['#', 'Especialidad', 'Ausentes', 'Total Citas']);
+      fila.eachCell((cell) => {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD97706' } };
+        cell.font = { color: { argb: 'FFFFFFFF' }, bold: true };
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      });
+      topSinAtenderOrdenado.forEach((item, i) => {
+        hoja.addRow([i + 1, item.Especialidad, item.SinAtender, item.TotalCitas]);
+      });
+    }
+
+    if (tabActivo === 'diagnosticos' && especialidadSeleccionada && data.topDiagnosticos?.length > 0) {
+      const hoja = workbook.addWorksheet('Diagnosticos');
+      hoja.columns = [
+        { header: 'CIE-10', key: 'cie', width: 15 },
+        { header: 'Diagnóstico', key: 'diag', width: 50 },
+        { header: 'Frecuencia', key: 'frec', width: 15 },
+      ];
+      const fila = hoja.addRow(['CIE-10', 'Diagnóstico', 'Frecuencia']);
+      fila.eachCell((cell) => {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2563EB' } };
+        cell.font = { color: { argb: 'FFFFFFFF' }, bold: true };
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      });
+      data.topDiagnosticos.forEach((item) => {
+        hoja.addRow([item.CodigoCIE2004, item.Descripcion, item.Frecuencia]);
+      });
+    }
 
     const buffer = await workbook.xlsx.writeBuffer();
-    const blob = new Blob([buffer], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
+    const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const url = URL.createObjectURL(blob);
     const enlace = document.createElement('a');
     enlace.href = url;
-    enlace.download = `Indicadores_Consulta_Externa_${fechaInicio}_a_${fechaFin}.xlsx`;
+    enlace.download = `Indicadores_CE_${fechaInicio}_a_${fechaFin}.xlsx`;
     enlace.click();
     setTimeout(() => URL.revokeObjectURL(url), 100);
   };
@@ -332,7 +391,6 @@ export default function TiemposPage() {
 
   return (
     <div className="flex flex-col h-screen w-full overflow-hidden bg-slate-50 p-4 space-y-3">
-      {/* HEADER */}
       <div className="flex-none space-y-3">
         <NavbarUpper
           title="Indicadores de Consulta Externa"
@@ -344,32 +402,17 @@ export default function TiemposPage() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end bg-white border border-slate-100 p-3 rounded-2xl shadow-sm">
           <div className="space-y-1">
             <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Fecha Inicio</label>
-            <input
-              type="date"
-              value={fechaInicio}
-              onChange={(e) => setFechaInicio(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-blue-500"
-            />
+            <input type="date" value={fechaInicio} onChange={(e) => setFechaInicio(e.target.value)} className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-blue-500" />
           </div>
           <div className="space-y-1">
             <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Fecha Fin</label>
-            <input
-              type="date"
-              value={fechaFin}
-              onChange={(e) => setFechaFin(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-blue-500"
-            />
+            <input type="date" value={fechaFin} onChange={(e) => setFechaFin(e.target.value)} className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-blue-500" />
           </div>
-          <button
-            onClick={loadData}
-            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-3 py-2 rounded-lg shadow-sm flex items-center justify-center gap-1.5 transition"
-          >
-            <Search className="w-3.5 h-3.5" />
-            <span>Filtrar</span>
+          <button onClick={loadData} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-3 py-2 rounded-lg shadow-sm flex items-center justify-center gap-1.5 transition">
+            <Search className="w-3.5 h-3.5" /><span>Filtrar</span>
           </button>
         </div>
 
-        {/* 5 KPIs */}
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
           <KpiCard title="Citas Totales" value={data?.indicadores.CitasTotales ?? 0} icon={<ClipboardList className="w-4 h-4" />} color="text-blue-600" bg="bg-blue-50" />
           <KpiCard title="Atendidos Reales" value={data?.indicadores.CitasAtendidas ?? 0} icon={<CheckCircle2 className="w-4 h-4" />} color="text-emerald-600" bg="bg-emerald-50" />
@@ -378,64 +421,29 @@ export default function TiemposPage() {
           <KpiCard title="Eliminadas" value={data?.indicadores.CitasEliminadas ?? 0} icon={<Ban className="w-4 h-4" />} color="text-slate-600" bg="bg-slate-100" />
         </div>
 
-        {/* ACCIONES DE VISTA */}
         <div className="flex gap-2 items-center">
-          <button
-            onClick={() => setVistaActiva('graficos')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-xs transition ${
-              vistaActiva === 'graficos'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
-            }`}
-          >
-            <BarChart3 className="w-3.5 h-3.5" />
-            <span>Gráficos</span>
+          <button onClick={() => setVistaActiva('graficos')} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-xs transition ${vistaActiva === 'graficos' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+            <BarChart3 className="w-3.5 h-3.5" /><span>Gráficos</span>
           </button>
-          <button
-            onClick={() => setVistaActiva('tablas')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-xs transition ${
-              vistaActiva === 'tablas'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
-            }`}
-          >
-            <Table2 className="w-3.5 h-3.5" />
-            <span>Tablas</span>
+          <button onClick={() => setVistaActiva('tablas')} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-xs transition ${vistaActiva === 'tablas' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+            <Table2 className="w-3.5 h-3.5" /><span>Tablas</span>
           </button>
 
           {vistaActiva === 'tablas' && (
             <>
-              {/* TABS */}
               <div className="flex gap-1 ml-4">
                 {tabs.map((tab) => (
-                  <button
-                    key={tab.key}
-                    onClick={() => setTabActivo(tab.key)}
-                    className={`px-3 py-1 rounded-lg font-bold text-xs transition ${
-                      tabActivo === tab.key
-                        ? 'bg-slate-800 text-white shadow-sm'
-                        : 'bg-white border border-slate-200 text-slate-500 hover:bg-slate-50'
-                    }`}
-                  >
+                  <button key={tab.key} onClick={() => setTabActivo(tab.key)} className={`px-3 py-1 rounded-lg font-bold text-xs transition ${tabActivo === tab.key ? 'bg-slate-800 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-500 hover:bg-slate-50'}`}>
                     {tab.label}
                   </button>
                 ))}
               </div>
-
               <div className="ml-auto flex items-center gap-1.5">
-                <button
-                  onClick={exportarPDF}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-xs bg-white border border-red-200 text-red-600 hover:bg-red-50 transition"
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  <span>PDF</span>
+                <button onClick={exportarPDF} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-xs bg-white border border-red-200 text-red-600 hover:bg-red-50 transition">
+                  <FileText className="w-3.5 h-3.5" /><span>PDF</span>
                 </button>
-                <button
-                  onClick={exportarExcel}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-xs bg-white border border-emerald-200 text-emerald-600 hover:bg-emerald-50 transition"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5" />
-                  <span>Excel</span>
+                <button onClick={exportarExcel} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-xs bg-white border border-emerald-200 text-emerald-600 hover:bg-emerald-50 transition">
+                  <FileSpreadsheet className="w-3.5 h-3.5" /><span>Excel</span>
                 </button>
               </div>
             </>
@@ -443,7 +451,6 @@ export default function TiemposPage() {
         </div>
       </div>
 
-      {/* BLOQUE DINAMICO */}
       <div className="flex-1 bg-white border border-slate-100 rounded-2xl shadow-sm p-4 min-h-0 overflow-hidden">
         {loading ? (
           <div className="h-full flex flex-col items-center justify-center">
@@ -451,11 +458,9 @@ export default function TiemposPage() {
             <p className="text-slate-500 text-xs font-semibold">Cargando indicadores...</p>
           </div>
         ) : error ? (
-          <div className="bg-red-50 border border-red-100 rounded-xl p-4 text-red-700 text-xs font-semibold">
-            {error}
-          </div>
+          <div className="bg-red-50 border border-red-100 rounded-xl p-4 text-red-700 text-xs font-semibold">{error}</div>
         ) : data ? (
-          <div className="h-full w-full">
+          <div className="h-full w-full" ref={tablaRef}>
             {vistaActiva === 'graficos' && (
               <div className="flex flex-col h-full space-y-2">
                 <div className="flex-none">
@@ -481,7 +486,6 @@ export default function TiemposPage() {
 
             {vistaActiva === 'tablas' && (
               <div className="h-full overflow-hidden">
-                {/* TABLA ELIMINADAS */}
                 {tabActivo === 'eliminadas' && (
                   <div className="flex flex-col border border-slate-100 rounded-xl overflow-hidden h-full">
                     <div className="p-3 border-b border-slate-100 flex-none bg-slate-50/50">
@@ -520,7 +524,6 @@ export default function TiemposPage() {
                   </div>
                 )}
 
-                {/* TABLA AUSENTES */}
                 {tabActivo === 'ausentes' && (
                   <div className="flex flex-col border border-slate-100 rounded-xl overflow-hidden h-full">
                     <div className="p-3 border-b border-slate-100 flex-none bg-slate-50/50">
@@ -559,7 +562,6 @@ export default function TiemposPage() {
                   </div>
                 )}
 
-                {/* TABLA DIAGNOSTICOS */}
                 {tabActivo === 'diagnosticos' && (
                   <div className="flex flex-col border border-slate-100 rounded-xl overflow-hidden h-full">
                     <div className="p-3 border-b border-slate-100 flex-none bg-slate-50/50">
@@ -568,35 +570,22 @@ export default function TiemposPage() {
                           <h3 className="font-bold text-xs text-slate-900">Top 5 Diagnósticos por Especialidad</h3>
                         </div>
                       </div>
-                      {/* FILTROS EN CASCADA */}
                       <div className="flex items-center gap-2 mt-2">
                         <Filter className="w-3 h-3 text-slate-400" />
-                        <select
-                          value={departamentoSeleccionado ?? ''}
-                          onChange={(e) => handleDepartamentoChange(e.target.value ? Number(e.target.value) : null)}
-                          className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-[11px] text-slate-700 outline-none focus:border-blue-500"
-                        >
+                        <select value={departamentoSeleccionado ?? ''} onChange={(e) => handleDepartamentoChange(e.target.value ? Number(e.target.value) : null)} className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-[11px] text-slate-700 outline-none focus:border-blue-500">
                           <option value="">Todos los departamentos</option>
                           {data.departamentos.map((dep) => (
                             <option key={dep.IdDepartamento} value={dep.IdDepartamento}>{dep.Nombre}</option>
                           ))}
                         </select>
-                        <select
-                          value={especialidadSeleccionada ?? ''}
-                          onChange={(e) => handleEspecialidadChange(e.target.value ? Number(e.target.value) : null)}
-                          className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-[11px] text-slate-700 outline-none focus:border-blue-500"
-                        >
+                        <select value={especialidadSeleccionada ?? ''} onChange={(e) => handleEspecialidadChange(e.target.value ? Number(e.target.value) : null)} className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-[11px] text-slate-700 outline-none focus:border-blue-500">
                           <option value="">Todas las especialidades</option>
                           {especialidadesFiltradas.map((esp) => (
                             <option key={esp.IdEspecialidad} value={esp.IdEspecialidad}>{esp.Nombre}</option>
                           ))}
                         </select>
-                        <button
-                          onClick={handleLimpiarFiltros}
-                          className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-slate-500 bg-white border border-slate-200 hover:bg-slate-50 transition"
-                        >
-                          <X className="w-3 h-3" />
-                          <span>Limpiar</span>
+                        <button onClick={handleLimpiarFiltros} className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-slate-500 bg-white border border-slate-200 hover:bg-slate-50 transition">
+                          <X className="w-3 h-3" /><span>Limpiar</span>
                         </button>
                         {loadingDiagnosticos && (
                           <div className="w-4 h-4 border-2 border-slate-200 border-t-blue-500 rounded-full animate-spin"></div>
