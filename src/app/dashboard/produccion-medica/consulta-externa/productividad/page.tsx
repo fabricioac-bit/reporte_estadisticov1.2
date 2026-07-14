@@ -23,6 +23,8 @@ import {
   FileText,
 } from 'lucide-react';
 import { Workbook } from 'exceljs';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 
 interface ProduccionDiaria {
   Medico: string;
@@ -248,7 +250,6 @@ export default function ProductividadPage() {
   const [turno, setTurno] = useState('Todos');
   const [formato, setFormato] = useState<'tabla' | 'curva'>('tabla');
 
-  // Modal
   const [modalAbierto, setModalAbierto] = useState(false);
   const [modalData, setModalData] = useState<DetalleDiaData | null>(null);
   const [modalMedico, setModalMedico] = useState('');
@@ -278,7 +279,7 @@ export default function ProductividadPage() {
 
   const handleRefreshData = () => loadData();
 
-    const abrirModal = async (medico: string, especialidad: string, turno: string, dia: string) => {
+  const abrirModal = async (medico: string, especialidad: string, turno: string, dia: string) => {
     const medicoEncontrado = medicos.find(m => m.Medico === medico);
     const especialidadEncontrada = especialidades.find(e => e.Nombre === especialidad);
     if (!medicoEncontrado || !especialidadEncontrada) return;
@@ -287,9 +288,7 @@ export default function ProductividadPage() {
     setModalEspecialidad(especialidad);
     setModalTurno(turno);
     setModalDia(dia);
-
     setModalFecha(`${dia}/${mesFiltro}/${anioFiltro}`);
-
     setModalAbierto(true);
     setLoadingModal(true);
 
@@ -319,7 +318,32 @@ export default function ProductividadPage() {
   };
 
   const exportarPDF = () => {
-    console.log('Exportación a PDF simulada correctamente.');
+    const doc = new jsPDF('landscape', 'mm', 'a4');
+    doc.setFontSize(14);
+    doc.setTextColor(29, 78, 216);
+    doc.text('PRODUCTIVIDAD DE CONSULTA EXTERNA', 14, 12);
+    doc.setFontSize(8);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Año: ${anioFiltro} | Mes: ${obtenerNombreMes(mesSeleccionado)} | Turno: ${turno}`, 14, 18);
+    const headers = ['Médico', 'Profesión', 'Especialidad', 'T', ...diasColumnas, 'TOTAL', '%'];
+    const rows = produccionFiltrada.map(row => [
+      row.Medico,
+      row.TipoEmpleado || '',
+      row.Especialidad || '',
+      row.Turno,
+      ...diasColumnas.map(dia => tieneValor(row[dia]) ? Number(row[dia]) : ''),
+      row.TOTAL ?? 0,
+      row['% Prod'] ?? '-'
+    ]);
+    autoTable(doc, {
+      head: [headers],
+      body: rows,
+      startY: 22,
+      styles: { fontSize: 6, cellPadding: 1 },
+      headStyles: { fillColor: [29, 78, 216], textColor: 255, fontStyle: 'bold' },
+      margin: { left: 5, right: 5 },
+    });
+    doc.save(`Productividad_CE_${fechaInicio}_a_${fechaFin}.pdf`);
   };
 
   const limpiarFiltros = () => {
@@ -478,7 +502,6 @@ export default function ProductividadPage() {
 
   useEffect(() => {
     loadData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const columnasEspecialidades = departamentoId
@@ -497,8 +520,6 @@ export default function ProductividadPage() {
         onRefresh={handleRefreshData}
         isRefreshLoading={loading}
       />
-
-      {/* FILTROS */}
       <div className="bg-white border border-slate-100 p-5 rounded-3xl shadow-sm">
         <div className="flex items-end gap-2 flex-wrap">
           <div className="space-y-1.5 w-[80px]">
@@ -521,7 +542,6 @@ export default function ProductividadPage() {
               {anios.map((item) => <option key={item.anio} value={item.anio}>{item.anio}</option>)}
             </select>
           </div>
-
           <div className="space-y-1.5 w-[100px]">
             <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Mes</label>
             <select
@@ -541,7 +561,6 @@ export default function ProductividadPage() {
               {meses.map((mes) => <option key={mes.valor} value={mes.valor}>{mes.nombre}</option>)}
             </select>
           </div>
-
           <div className="space-y-1.5 w-[140px]">
             <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Departamento</label>
             <select
@@ -559,7 +578,6 @@ export default function ProductividadPage() {
               {departamentos.map((item) => <option key={item.IdDepartamento} value={item.IdDepartamento}>{item.Nombre}</option>)}
             </select>
           </div>
-
           <div className="space-y-1.5 flex-1 min-w-[160px]">
             <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Especialidad</label>
             <select
@@ -576,7 +594,6 @@ export default function ProductividadPage() {
               {columnasEspecialidades.map((item) => <option key={item.IdEspecialidad} value={item.IdEspecialidad}>{item.Nombre}</option>)}
             </select>
           </div>
-
           <div className="space-y-1.5 flex-1 min-w-[160px]">
             <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Médico</label>
             <select
@@ -598,7 +615,6 @@ export default function ProductividadPage() {
               {medicos.map((item) => <option key={item.IdMedico} value={item.IdMedico}>{item.Medico}</option>)}
             </select>
           </div>
-
           <div className="space-y-1.5 w-[90px]">
             <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Turno</label>
             <select
@@ -611,7 +627,6 @@ export default function ProductividadPage() {
               <option value="T">Tarde</option>
             </select>
           </div>
-
           <button
             onClick={() => loadData()}
             disabled={!mesSeleccionado}
@@ -620,7 +635,6 @@ export default function ProductividadPage() {
             <Search className="w-4 h-4" />
             <span>Buscar</span>
           </button>
-
           <button
             onClick={() => limpiarFiltros()}
             className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm px-4 py-2 rounded-xl flex items-center gap-1.5 transition border border-slate-200 self-end"
@@ -630,8 +644,6 @@ export default function ProductividadPage() {
           </button>
         </div>
       </div>
-
-      {/* BOTONES DE VISTA Y EXPORTACION */}
       <div className="flex items-center justify-between px-1">
         <div className="flex gap-2">
           <button
@@ -653,7 +665,6 @@ export default function ProductividadPage() {
             <span>Curva</span>
           </button>
         </div>
-
         <div className="flex items-center gap-1">
           <button type="button" onClick={exportarPDF} className="p-1.5 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg text-xs font-bold transition flex items-center gap-1" title="Exportar PDF">
             <FileText className="w-3.5 h-3.5 text-red-500" /> 
@@ -665,8 +676,6 @@ export default function ProductividadPage() {
           </button>
         </div>
       </div>
-
-      {/* CONTENIDO PRINCIPAL */}
       {loading ? (
         <div className="min-h-[300px] flex flex-col items-center justify-center bg-white border border-slate-100 rounded-3xl p-10 shadow-sm">
           <div className="w-10 h-10 border-4 border-slate-100 border-t-blue-600 rounded-full animate-spin mb-3"></div>
@@ -680,7 +689,6 @@ export default function ProductividadPage() {
             <h3 className="font-extrabold text-lg text-slate-900">Producción por Médico</h3>
             <p className="text-xs text-slate-400 mt-0.5">Atenciones reales completadas por día. Haga clic en un número para ver el detalle.</p>
           </div>
-
           <div
             className="overflow-auto max-h-[65vh]"
             onMouseLeave={() => {
@@ -697,9 +705,7 @@ export default function ProductividadPage() {
                   <th className="py-2 px-3 sticky left-[290px] top-0 bg-slate-50 z-30 min-w-[120px] text-[10px]">Especialidad</th>
                   <th className="py-2 px-3 sticky left-[410px] top-0 bg-slate-50 z-30 min-w-[45px] text-[10px]">Turno</th>
                   {diasColumnas.map((dia) => (
-                    <th key={dia} className="py-2 px-1 text-center min-w-[28px] sticky top-0 bg-slate-50 z-20 text-[10px]">
-                      {dia}
-                    </th>
+                    <th key={dia} className="py-2 px-1 text-center min-w-[28px] sticky top-0 bg-slate-50 z-20 text-[10px]">{dia}</th>
                   ))}
                   <th className="py-2 px-2 text-center bg-slate-100 font-black text-slate-700 sticky top-0 z-20 text-[10px] min-w-[45px]">TOTAL</th>
                   <th className="py-2 px-2 text-center bg-slate-100 font-black text-slate-700 sticky top-0 z-20 text-[10px] min-w-[50px]">% Prod</th>
@@ -708,28 +714,18 @@ export default function ProductividadPage() {
               <tbody className="divide-y divide-slate-50 text-slate-700">
                 {produccionFiltrada.length === 0 ? (
                   <tr>
-                    <td colSpan={diasColumnas.length + 6} className="py-10 text-center text-slate-400 text-sm">
-                      No hay datos para el rango seleccionado.
-                    </td>
+                    <td colSpan={diasColumnas.length + 6} className="py-10 text-center text-slate-400 text-sm">No hay datos para el rango seleccionado.</td>
                   </tr>
                 ) : (
                   produccionFiltrada.map((row, idx) => {
                     const esFilaSombreada = filaHover === idx;
                     return (
                       <tr key={idx} className="hover:bg-slate-50/30 transition-colors">
-                        <td className={`py-2 px-3 font-semibold sticky left-0 z-10 text-[10px] uppercase tracking-tight text-slate-800 transition-colors ${esFilaSombreada ? 'bg-blue-50/70' : 'bg-white'}`}>
-                          {row.Medico}
-                        </td>
-                        <td className={`py-2 px-3 sticky left-[180px] z-10 text-[10px] uppercase tracking-tight transition-colors ${esFilaSombreada ? 'bg-blue-50/70' : 'bg-white'}`}>
-                          {row.TipoEmpleado || ''}
-                        </td>
-                        <td className={`py-2 px-3 sticky left-[290px] z-10 text-[10px] uppercase tracking-tight transition-colors ${esFilaSombreada ? 'bg-blue-50/70' : 'bg-white'}`}>
-                          {row.Especialidad || 'SIN ESPECIALIDAD'}
-                        </td>
+                        <td className={`py-2 px-3 font-semibold sticky left-0 z-10 text-[10px] uppercase tracking-tight text-slate-800 transition-colors ${esFilaSombreada ? 'bg-blue-50/70' : 'bg-white'}`}>{row.Medico}</td>
+                        <td className={`py-2 px-3 sticky left-[180px] z-10 text-[10px] uppercase tracking-tight transition-colors ${esFilaSombreada ? 'bg-blue-50/70' : 'bg-white'}`}>{row.TipoEmpleado || ''}</td>
+                        <td className={`py-2 px-3 sticky left-[290px] z-10 text-[10px] uppercase tracking-tight transition-colors ${esFilaSombreada ? 'bg-blue-50/70' : 'bg-white'}`}>{row.Especialidad || 'SIN ESPECIALIDAD'}</td>
                         <td className={`py-2 px-3 sticky left-[410px] z-10 transition-colors ${esFilaSombreada ? 'bg-blue-50/70' : 'bg-white'}`}>
-                          <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${row.Turno === 'M' ? 'bg-sky-50 text-sky-700' : 'bg-amber-50 text-amber-700'}`}>
-                            {row.Turno === 'M' ? 'M' : 'T'}
-                          </span>
+                          <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${row.Turno === 'M' ? 'bg-sky-50 text-sky-700' : 'bg-amber-50 text-amber-700'}`}>{row.Turno === 'M' ? 'M' : 'T'}</span>
                         </td>
                         {diasColumnas.map((dia) => {
                           const valor = row[dia];
@@ -738,16 +734,14 @@ export default function ProductividadPage() {
                             <td
                               key={dia}
                               className={`py-2 px-1 text-center font-semibold text-[10px] transition-all ${conValor ? 'cursor-pointer hover:bg-blue-100 hover:text-blue-700 rounded-sm' : ''} ${
-                                celdaHover?.fila === idx && celdaHover?.dia === dia && conValor
-                                  ? 'bg-blue-600 text-white font-bold rounded-sm z-10 scale-105 shadow-sm'
-                                  : ''
+                                celdaHover?.fila === idx && celdaHover?.dia === dia && conValor ? 'bg-blue-600 text-white font-bold rounded-sm z-10 scale-105 shadow-sm' : ''
                               }`}
-                             onClick={() => {
-  if (conValor) {
-    const diaLimpio = dia.includes('-') ? dia.split('-').pop()!.padStart(2, '0') : dia.padStart(2, '0');
-    abrirModal(row.Medico, row.Especialidad, row.Turno, diaLimpio);
-  }
-}}
+                              onClick={() => {
+                                if (conValor) {
+                                  const diaLimpio = dia.includes('-') ? dia.split('-').pop()!.padStart(2, '0') : dia.padStart(2, '0');
+                                  abrirModal(row.Medico, row.Especialidad, row.Turno, diaLimpio);
+                                }
+                              }}
                               onMouseEnter={() => {
                                 if (conValor) {
                                   setCeldaHover({ fila: idx, dia });
@@ -760,12 +754,8 @@ export default function ProductividadPage() {
                             </td>
                           );
                         })}
-                        <td className={`py-2 px-2 text-center font-black text-[10px] min-w-[45px] transition-all bg-slate-50 text-slate-900`}>
-                          {row.TOTAL ?? 0}
-                        </td>
-                        <td className="py-2 px-2 text-center font-black text-[10px] min-w-[50px] text-violet-600">
-                          {row['% Prod'] ?? '-'}
-                        </td>
+                        <td className="py-2 px-2 text-center font-black text-[10px] min-w-[45px] transition-all bg-slate-50 text-slate-900">{row.TOTAL ?? 0}</td>
+                        <td className="py-2 px-2 text-center font-black text-[10px] min-w-[50px] text-violet-600">{row['% Prod'] ?? '-'}</td>
                       </tr>
                     );
                   })
@@ -781,9 +771,7 @@ export default function ProductividadPage() {
               <h3 className="font-extrabold text-lg text-slate-900">Tendencia de Atenciones por Día</h3>
               <p className="text-xs text-slate-400 mt-0.5">Pacientes atendidos por día según los filtros seleccionados</p>
             </div>
-            <span className="text-xs font-bold text-blue-700 bg-blue-50 px-3 py-1 rounded-full uppercase tracking-wider">
-              Consulta Externa
-            </span>
+            <span className="text-xs font-bold text-blue-700 bg-blue-50 px-3 py-1 rounded-full uppercase tracking-wider">Consulta Externa</span>
           </div>
           <div className="w-full h-80">
             <ResponsiveContainer width="100%" height="100%">
@@ -802,15 +790,7 @@ export default function ProductividadPage() {
                   contentStyle={{ background: '#0f172a', color: '#fff', borderRadius: '12px', border: 'none' }}
                   itemStyle={{ color: '#93c5fd' }}
                 />
-                <Area
-                  type="monotone"
-                  dataKey="atenciones"
-                  stroke="#1d4ed8"
-                  strokeWidth={3}
-                  fillOpacity={1}
-                  fill="url(#colorCurva)"
-                  name="Atenciones por día"
-                >
+                <Area type="monotone" dataKey="atenciones" stroke="#1d4ed8" strokeWidth={3} fillOpacity={1} fill="url(#colorCurva)" name="Atenciones por día">
                   <LabelList dataKey="atenciones" position="top" fill="#1d4ed8" fontSize={12} fontWeight={700} />
                 </Area>
               </AreaChart>
@@ -818,8 +798,6 @@ export default function ProductividadPage() {
           </div>
         </div>
       )}
-
-      {/* MODAL */}
       {modalAbierto && modalData && (
         <DetalleDiaModal
           medico={modalMedico}
@@ -831,8 +809,6 @@ export default function ProductividadPage() {
           onClose={cerrarModal}
         />
       )}
-
-      {/* Modal con loading */}
       {modalAbierto && !modalData && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm" onClick={cerrarModal}>
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 mx-4" onClick={(e) => e.stopPropagation()}>

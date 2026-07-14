@@ -13,7 +13,6 @@ export interface FarmaciaItem {
 export interface FarmaciaStockItem {
   idMedicamento: string;
   Nombre: string;
-  Laboratorio: string;
   Lote: string;
   FechaVencimiento: string;
   PrecioCosto: number;
